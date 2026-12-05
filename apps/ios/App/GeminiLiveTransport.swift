@@ -30,6 +30,7 @@ import OSLog
     private var receiveTask: Task<Void, Never>?
     private var audioEngine: AVAudioEngine?
     private var player: AVAudioPlayerNode?
+    private var playbackFormat: AVAudioFormat?
     private var ownsAudioActivation = false
     private var muted = false
     private var closing = false
@@ -231,8 +232,10 @@ import OSLog
     private func startAudio() throws {
         let engine = AVAudioEngine()
         let input = engine.inputNode
-        let sourceFormat = input.inputFormat(forBus: 0)
-        guard let targetFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true),
+        let sourceFormat = input.outputFormat(forBus: 0)
+        guard sourceFormat.sampleRate > 0, sourceFormat.channelCount > 0,
+              let outputFormat = AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1),
+              let targetFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true),
               let converter = AVAudioConverter(from: sourceFormat, to: targetFormat) else { throw LiveTransport.TransportError.connection }
         input.installTap(onBus: 0, bufferSize: 1024, format: sourceFormat) { [weak self] buffer, _ in
             guard let self, !self.muted else { return }
@@ -252,17 +255,17 @@ import OSLog
             Task { @MainActor [weak self] in self?.sendAudio(data) }
         }
         let player = AVAudioPlayerNode()
-        let outputFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 24_000, channels: 1, interleaved: true)!
+        // The engine mixer uses standard Float32 PCM. Gemini's wire audio stays PCM16.
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: outputFormat)
         try engine.start()
-        self.audioEngine = engine; self.player = player
+        self.audioEngine = engine; self.player = player; self.playbackFormat = outputFormat
     }
 
     private func stopAudio() {
         audioEngine?.inputNode.removeTap(onBus: 0)
         audioEngine?.stop(); audioEngine = nil
-        player?.stop(); player = nil
+        player?.stop(); player = nil; playbackFormat = nil
         if ownsAudioActivation {
             let audio = AVAudioSession.sharedInstance()
             try? audio.setActive(false)
@@ -550,13 +553,19 @@ import OSLog
     }
 
     private func playAudio(_ data: Data) {
-        guard let player else { return }
-        let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 24_000, channels: 1, interleaved: true)!
-        let frames = AVAudioFrameCount(data.count / Int(format.streamDescription.pointee.mBytesPerFrame))
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames), frames > 0,
-              let destination = buffer.audioBufferList.pointee.mBuffers.mData else { return }
-        data.copyBytes(to: destination.assumingMemoryBound(to: UInt8.self), count: data.count)
+        guard let player, let format = playbackFormat else { return }
+        let sampleCount = data.count / MemoryLayout<Int16>.size
+        guard data.count.isMultiple(of: MemoryLayout<Int16>.size),
+              sampleCount > 0, let frames = AVAudioFrameCount(exactly: sampleCount),
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames),
+              let samples = buffer.floatChannelData?[0] else { return }
         buffer.frameLength = frames
+        data.withUnsafeBytes { raw in
+            for index in 0..<sampleCount {
+                let pcm = raw.loadUnaligned(fromByteOffset: index * MemoryLayout<Int16>.size, as: Int16.self)
+                samples[index] = Float(Int16(littleEndian: pcm)) / 32_768.0
+            }
+        }
         player.scheduleBuffer(buffer)
         if !player.isPlaying { player.play() }
         onLevels?(muted ? 0 : inputLevel, 0.35)
