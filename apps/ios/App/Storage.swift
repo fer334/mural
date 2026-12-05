@@ -73,6 +73,38 @@ import MuralCore
         }
     }
     func deleteSession(_ id: UUID) { onSessionInvalidation?(id); archive.sessions.removeAll { $0.id == id }; persist() }
+    var practicePhrases: [SavedPracticePhrase] {
+        (archive.savedPracticePhrases ?? []).filter { $0.languageID == language.id }
+            .sorted { $0.savedAt > $1.savedAt }
+    }
+
+    func savePracticePhrase(_ correction: PracticeReview.Correction, from sessionID: UUID) throws {
+        let previous = archive.savedPracticePhrases
+        guard try archive.savePracticePhrase(correction, from: sessionID) else { return }
+        try persistPracticePhraseChange(previous: previous)
+    }
+
+    func removePracticePhrase(_ id: UUID) throws {
+        let previous = archive.savedPracticePhrases
+        archive.savedPracticePhrases?.removeAll { $0.id == id }
+        try persistPracticePhraseChange(previous: previous)
+    }
+
+    private func persistPracticePhraseChange(previous: [SavedPracticePhrase]?) throws {
+        do {
+            guard try archive.encoded().count <= Archive.maximumEncodedBytes else { throw ArchiveError.tooLarge }
+        } catch {
+            archive.savedPracticePhrases = previous
+            throw error
+        }
+        persist()
+        if error != nil {
+            archive.savedPracticePhrases = previous
+            if let restored = try? archive.encoded() { document.payload = restored }
+            throw CocoaError(.fileWriteUnknown)
+        }
+    }
+
     func hideWord(_ id: String) { archive.preferences.hiddenWords.append(id); persist() }
     func correctPassage(sessionID: UUID, passageID: String, text: String) {
         guard let index = archive.sessions.firstIndex(where: { $0.id == sessionID }),
@@ -93,7 +125,7 @@ import MuralCore
             }
         }
         archive.sessions.forEach { onSessionInvalidation?($0.id) }
-        archive.sessions = []; archive.preferences.hiddenWords = []; persist()
+        archive.sessions = []; archive.savedPracticePhrases = nil; archive.preferences.hiddenWords = []; persist()
     }
     func exportData() throws -> Data { try archive.encoded() }
     func importData(_ data: Data) throws {

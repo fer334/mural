@@ -1,7 +1,7 @@
 name: Android
 on:
   push:
-    branches: [main]
+    branches: [main, practice-phrases-ios]
     paths: ['apps/android/**', 'shared/fixtures/**', 'release/android/**', 'scripts/export_android_content.py', 'scripts/check_android_release.py', 'scripts/tests/test_check_android_release.py', '.github/workflows/android.yml']
   pull_request:
     paths: ['apps/android/**', 'shared/fixtures/**', 'release/android/**', 'scripts/export_android_content.py', 'scripts/check_android_release.py', 'scripts/tests/test_check_android_release.py', '.github/workflows/android.yml']

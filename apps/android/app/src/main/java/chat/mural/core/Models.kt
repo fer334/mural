@@ -160,7 +160,23 @@ data class Preferences(
     var meaningLanguage: String = "English", var sessionMinutes: Int = 15, var hiddenWords: List<String> = emptyList(),
     var interests: String = "", var hasOnboarded: Boolean = false, var aiConsentVersion: Int? = null
 )
-@Serializable data class Archive(var schemaVersion: Int = 2, var sessions: MutableList<SessionRecord> = mutableListOf(), var preferences: Preferences = Preferences())
+// Pass through iOS saved phrases in shared backups. Android does not display or grade them.
+@Serializable
+data class SavedPracticePhraseBackup(
+    val id: String, val languageID: String, val original: String,
+    val phrase: String, val explanation: String, val savedAt: Double
+) {
+    val key: String get() {
+        val normalized = java.text.Normalizer.normalize(phrase, java.text.Normalizer.Form.NFC)
+        return languageID + "|" + normalized.trim().split(Regex("[\\s\\p{Z}]+")).joinToString(" ").lowercase()
+    }
+}
+
+@Serializable
+data class Archive(
+    var schemaVersion: Int = 2, var sessions: MutableList<SessionRecord> = mutableListOf(),
+    var preferences: Preferences = Preferences(), var savedPracticePhrases: List<SavedPracticePhraseBackup>? = null
+)
 class ArchiveError private constructor(val kind: Kind) : Exception() {
     enum class Kind { TOO_LARGE, UNSUPPORTED_VERSION, UNSUPPORTED_LANGUAGE, INVALID }
     companion object {
@@ -196,6 +212,16 @@ object ArchiveCodec {
             val s = source.copy(fragments=source.fragments.toMutableList(), assessments=source.assessments.toMutableList(), translations=source.translations.toMutableMap(), topics=source.topics.toMutableList())
             s.invalidateChangedAssessments(); s.assessments = s.assessments.mapNotNull { LearningEngine.validate(it,s) }.toMutableList(); out.sessions += s
         }
+        val cards = out.savedPracticePhrases.orEmpty().toMutableList()
+        val keys = cards.map { it.key }.toMutableSet()
+        val ids = cards.map { it.id.lowercase() }.toMutableSet()
+        incoming.savedPracticePhrases.orEmpty().forEach { card ->
+            val id = card.id.lowercase()
+            if (card.key !in keys && id !in ids) {
+                keys += card.key; ids += id; cards += card
+            }
+        }
+        if (cards.isNotEmpty()) out.savedPracticePhrases = cards
         validate(out); if (encode(out).toByteArray().size > MAXIMUM_ENCODED_BYTES) throw ArchiveError.TOO_LARGE
         return out
     }
@@ -249,6 +275,12 @@ object ArchiveCodec {
     private fun validate(a: Archive) {
         if (LanguageRegistry.get(a.preferences.learningLanguageID) == null) throw ArchiveError.UNSUPPORTED_LANGUAGE
         if (a.schemaVersion != 2 || a.sessions.size > MAXIMUM_SESSIONS || a.preferences.sessionMinutes !in 1..60 || a.sessions.map { it.id.lowercase() }.toSet().size != a.sessions.size) throw ArchiveError.INVALID
+        val cards = a.savedPracticePhrases.orEmpty()
+        if (cards.size > 2000 || cards.map { it.key }.toSet().size != cards.size ||
+            cards.map { it.id.lowercase() }.toSet().size != cards.size ||
+            cards.any { !validUUID(it.id) || LanguageRegistry.get(it.languageID) == null ||
+                it.original.isBlank() || it.original.length > 1000 || it.phrase.isBlank() || it.phrase.length > 1000 ||
+                it.explanation.isBlank() || it.explanation.length > 2000 || !validDate(it.savedAt) }) throw ArchiveError.INVALID
         a.sessions.forEach { s ->
             if (LanguageRegistry.get(s.languageID) == null) throw ArchiveError.UNSUPPORTED_LANGUAGE
             if (!validUUID(s.id) || !s.voiceSeconds.isFinite() || s.voiceSeconds !in 0.0..31536000.0 || listOf(s.inputTokens,s.outputTokens,s.searchCalls).any { it !in 0..1_000_000_000 } || !validDate(s.startedAt) || s.endedAt?.let { !validDate(it) } == true) throw ArchiveError.INVALID
