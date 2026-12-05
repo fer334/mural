@@ -31,6 +31,10 @@ import OSLog
     private var audioEngine: AVAudioEngine?
     private var player: AVAudioPlayerNode?
     private var playbackFormat: AVAudioFormat?
+    private var playbackGeneration = 0
+    private var pendingPlaybackBuffers = 0
+    private var microphoneResumeTime: ContinuousClock.Instant?
+    private let playbackClock = ContinuousClock()
     private var ownsAudioActivation = false
     private var muted = false
     private var closing = false
@@ -232,8 +236,6 @@ import OSLog
     private func startAudio() throws {
         let engine = AVAudioEngine()
         let input = engine.inputNode
-        // Enable acoustic echo cancellation before reading the input format or installing a tap.
-        try input.setVoiceProcessingEnabled(true)
         let sourceFormat = input.outputFormat(forBus: 0)
         guard sourceFormat.sampleRate > 0, sourceFormat.channelCount > 0,
               let outputFormat = AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1),
@@ -267,7 +269,7 @@ import OSLog
     private func stopAudio() {
         audioEngine?.inputNode.removeTap(onBus: 0)
         audioEngine?.stop(); audioEngine = nil
-        player?.stop(); player = nil; playbackFormat = nil
+        stopPlayback(); player = nil; playbackFormat = nil; microphoneResumeTime = nil
         if ownsAudioActivation {
             let audio = AVAudioSession.sharedInstance()
             try? audio.setActive(false)
@@ -277,8 +279,11 @@ import OSLog
 
     private func sendAudio(_ data: Data) {
         guard !muted, !closing, socketReady, socket != nil else { return }
+        // Do not feed speaker output back to Gemini. This is half-duplex on purpose.
+        guard pendingPlaybackBuffers == 0,
+              microphoneResumeTime.map({ playbackClock.now >= $0 }) ?? true else { return }
         inputLevel = min(1, Self.rms(data) * 7)
-        onLevels?(inputLevel, player?.isPlaying == true ? 0.35 : 0)
+        onLevels?(inputLevel, 0)
         _ = sendJSONImmediately(["realtimeInput": ["audio": [
             "mimeType": "audio/pcm;rate=16000", "data": data.base64EncodedString()
         ]]])
@@ -505,8 +510,8 @@ import OSLog
         }
         guard let content = json["serverContent"] as? [String: Any] else { return }
         if content["interrupted"] as? Bool == true {
-            player?.stop()
-            onLevels?(muted ? 0 : inputLevel, 0)
+            stopPlayback()
+            onLevels?(0, 0)
         }
         let modelParts = (content["modelTurn"] as? [String: Any])?["parts"] as? [[String: Any]] ?? []
         let hasOutputAudio = modelParts.contains { part in
@@ -568,9 +573,31 @@ import OSLog
                 samples[index] = Float(Int16(littleEndian: pcm)) / 32_768.0
             }
         }
-        player.scheduleBuffer(buffer)
+        let generation = playbackGeneration
+        pendingPlaybackBuffers += 1
+        inputLevel = 0
+        player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.finishPlaybackBuffer(generation: generation) }
+        }
         if !player.isPlaying { player.play() }
-        onLevels?(muted ? 0 : inputLevel, 0.35)
+        onLevels?(0, 0.35)
+    }
+
+    private func finishPlaybackBuffer(generation: Int) {
+        guard generation == playbackGeneration, pendingPlaybackBuffers > 0 else { return }
+        pendingPlaybackBuffers -= 1
+        if pendingPlaybackBuffers == 0 {
+            // Give the speaker and room reflections a brief tail before reopening input.
+            microphoneResumeTime = playbackClock.now.advanced(by: .milliseconds(250))
+            onLevels?(0, 0)
+        }
+    }
+
+    private func stopPlayback() {
+        playbackGeneration &+= 1
+        pendingPlaybackBuffers = 0
+        microphoneResumeTime = playbackClock.now.advanced(by: .milliseconds(250))
+        player?.stop()
     }
 
     private func rememberOutputAudio(_ data: Data) {
