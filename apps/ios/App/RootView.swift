@@ -20,7 +20,7 @@ struct RootView: View {
             Tab("Themes", systemImage: "square.grid.2x2", value: 1) {
                 shell { ThemesView(coordinator: coordinator) { theme in coordinator.chooseTheme(theme); tab = 0 } }
             }
-            Tab("Words", systemImage: "book", value: 2) { shell { WordsView(coordinator: coordinator) } }
+            Tab("Words", systemImage: "book", value: 2) { shell { WordsView(coordinator: coordinator) { tab = 0 } } }
         }
         .tint(MuralColor.ink)
         .sheet(isPresented: $coordinator.showSettings, onDismiss: { Task { await coordinator.refreshContinuation() } }) {

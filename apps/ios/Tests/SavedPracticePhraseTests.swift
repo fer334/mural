@@ -54,4 +54,38 @@ final class SavedPracticePhraseTests: XCTestCase {
         XCTAssertThrowsError(try archive.savePracticePhrase(unrelated, from: first.id))
         XCTAssertNil(archive.savedPracticePhrases)
     }
+    func testPracticeUsesSpokenLearnerEvidenceAndRoundTrips() throws {
+        let (first, correction) = session()
+        let (second, other) = session(replacement: "I played basketball.")
+        var archive = Archive()
+        archive.sessions = [first, second]
+        let saved = Date(timeIntervalSinceReferenceDate: 10)
+        try archive.savePracticePhrase(correction, from: first.id, now: saved)
+        try archive.savePracticePhrase(other, from: second.id, now: saved)
+        let targets = SavedPhraseConversation.targets(from: try XCTUnwrap(archive.savedPracticePhrases), languageID: "en")
+        XCTAssertEqual(targets.count, 2)
+        XCTAssertTrue(SavedPhraseConversation.targets(from: targets, languageID: "es").isEmpty)
+
+        var practice = SessionRecord(languageID: "en")
+        practice.append(Fragment(speaker: .assistant, text: "I played basketball.", startMS: 10, endMS: 30))
+        practice.append(Fragment(speaker: .user, text: "I played basketball.", startMS: 40, endMS: 60, typed: true))
+        practice.append(Fragment(speaker: .assistant, text: "What happened next?", startMS: 70, endMS: 100))
+        practice.append(Fragment(speaker: .user, text: "Then I WENT", startMS: 110, endMS: 130))
+        practice.append(Fragment(speaker: .user, text: " home!", startMS: 131, endMS: 150))
+        let now = saved.addingTimeInterval(60)
+        XCTAssertEqual(archive.recordPractice(targets, in: practice, now: now), 0)
+        practice.endedAt = now
+        XCTAssertEqual(archive.recordPractice(targets, in: practice, now: now), 1)
+        XCTAssertEqual(archive.savedPracticePhrases?.first?.lastPracticedAt, now)
+        XCTAssertNil(archive.savedPracticePhrases?.last?.lastPracticedAt)
+        let restored = try Archive.decode(archive.encoded())
+        XCTAssertEqual(restored.savedPracticePhrases, archive.savedPracticePhrases)
+        XCTAssertEqual(SavedPhraseConversation.targets(from: try XCTUnwrap(restored.savedPracticePhrases), languageID: "en").first?.phrase, other.replacement)
+    }
+
+    func testPhraseMatchingChecksWholeTokens() {
+        XCTAssertTrue(SavedPhraseConversation.matches("I don't agree", in: "Actually, I don’t agree."))
+        XCTAssertFalse(SavedPhraseConversation.matches("I went home", in: "I went homeless."))
+        XCTAssertFalse(SavedPhraseConversation.matches("I went home", in: "I went back home."))
+    }
 }

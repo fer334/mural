@@ -164,7 +164,7 @@ data class Preferences(
 @Serializable
 data class SavedPracticePhraseBackup(
     val id: String, val languageID: String, val original: String,
-    val phrase: String, val explanation: String, val savedAt: Double
+    val phrase: String, val explanation: String, val savedAt: Double, val lastPracticedAt: Double? = null
 ) {
     val key: String get() {
         val normalized = java.text.Normalizer.normalize(phrase, java.text.Normalizer.Form.NFC)
@@ -280,7 +280,8 @@ object ArchiveCodec {
             cards.map { it.id.lowercase() }.toSet().size != cards.size ||
             cards.any { !validUUID(it.id) || LanguageRegistry.get(it.languageID) == null ||
                 it.original.isBlank() || it.original.length > 1000 || it.phrase.isBlank() || it.phrase.length > 1000 ||
-                it.explanation.isBlank() || it.explanation.length > 2000 || !validDate(it.savedAt) }) throw ArchiveError.INVALID
+                it.explanation.isBlank() || it.explanation.length > 2000 || !validDate(it.savedAt) ||
+                (it.lastPracticedAt?.let { date -> !validDate(date) || date < it.savedAt } == true) }) throw ArchiveError.INVALID
         a.sessions.forEach { s ->
             if (LanguageRegistry.get(s.languageID) == null) throw ArchiveError.UNSUPPORTED_LANGUAGE
             if (!validUUID(s.id) || !s.voiceSeconds.isFinite() || s.voiceSeconds !in 0.0..31536000.0 || listOf(s.inputTokens,s.outputTokens,s.searchCalls).any { it !in 0..1_000_000_000 } || !validDate(s.startedAt) || s.endedAt?.let { !validDate(it) } == true) throw ArchiveError.INVALID

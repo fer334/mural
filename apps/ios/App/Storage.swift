@@ -84,6 +84,13 @@ import MuralCore
         try persistPracticePhraseChange(previous: previous)
     }
 
+    func recordPractice(_ cards: [SavedPracticePhrase], in session: SessionRecord) throws -> Int {
+        let previous = archive.savedPracticePhrases
+        let count = archive.recordPractice(cards, in: session)
+        if count > 0 { try persistPracticePhraseChange(previous: previous) }
+        return count
+    }
+
     func removePracticePhrase(_ id: UUID) throws {
         let previous = archive.savedPracticePhrases
         archive.savedPracticePhrases?.removeAll { $0.id == id }

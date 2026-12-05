@@ -92,6 +92,8 @@ struct CurrentTopicView: View {
 
 struct WordsView: View {
     let coordinator: ConversationCoordinator
+    let showTalk: () -> Void
+    @State private var confirmPractice = false
     @State private var search = ""
     @State private var selected: WordState?
     @State private var selectedPhrase: SavedPracticePhrase?
@@ -127,12 +129,27 @@ struct WordsView: View {
                 if !practicePhrases.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Saved practice phrases").font(.headline).accessibilityAddTraits(.isHeader)
+                        if coordinator.supportsPhraseConversation {
+                            Button("Practice these phrases", systemImage: "waveform") { confirmPractice = true }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(!coordinator.canStartPhraseConversation)
+                                .accessibilityIdentifier("practice-phrases-in-conversation")
+                            if coordinator.store.practicePhrases.count < 2 {
+                                Text("Save at least two phrases to practice them in a call.")
+                                    .font(.footnote).foregroundStyle(MuralColor.secondary)
+                            }
+                        }
                         ForEach(practicePhrases) { phrase in
                             Button {
                                 selectedPhrase = phrase
                             } label: {
                                 HStack(alignment: .firstTextBaseline) {
-                                    Text(phrase.phrase).multilineTextAlignment(.leading)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(phrase.phrase).multilineTextAlignment(.leading)
+                                        if phrase.lastPracticedAt != nil {
+                                            Text("Practiced in conversation").font(.caption).foregroundStyle(MuralColor.secondary)
+                                        }
+                                    }
                                     Spacer(minLength: 8)
                                     Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true)
                                 }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
@@ -176,6 +193,14 @@ struct WordsView: View {
                 Button("Past conversations", systemImage: "clock.arrow.circlepath") { sessions = true }.font(.subheadline).padding(.vertical, 8)
             }.padding(26)
         }.foregroundStyle(MuralColor.ink).searchable(text: $search, prompt: "Find a word")
+            .confirmationDialog("Practice these phrases?", isPresented: $confirmPractice, titleVisibility: .visible) {
+                Button("Start practice call") {
+                    if coordinator.startPhraseConversation() { showTalk() }
+                }
+            } message: {
+                let examples = coordinator.practiceConversationTargets.map(\.phrase).joined(separator: "\n")
+                Text("Gemini will receive these phrases as additional context, without your original quotes or explanations:\n\n\(examples)")
+            }
             .sheet(item: $selected) { word in WordDetailView(word: word, store: coordinator.store) }
             .sheet(item: $selectedPhrase) { phrase in PracticePhraseCard(phrase: phrase, store: coordinator.store) }
             .sheet(isPresented: $sessions) { SessionHistoryView(coordinator: coordinator) }

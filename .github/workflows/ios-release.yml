@@ -7,6 +7,7 @@ on:
       - gemini-pr-129
       - practice-report-ios
       - practice-phrases-ios
+      - mural-test/practice-conversation-ios
     paths:
       - .github/workflows/ios-release.yml
       - 'apps/ios/**'
@@ -32,7 +33,7 @@ jobs:
           persist-credentials: false
 
       - name: Test iOS learning and review logic
-        if: github.ref == 'refs/heads/practice-report-ios' || github.ref == 'refs/heads/practice-phrases-ios'
+        if: github.ref == 'refs/heads/practice-report-ios' || github.ref == 'refs/heads/practice-phrases-ios' || github.ref == 'refs/heads/mural-test/practice-conversation-ios'
         run: swift test --package-path apps/ios
 
       - name: Build Mural for physical iPhones
