@@ -467,6 +467,17 @@ struct SettingsView: View {
                     Picker("Session limit", selection: Binding(get: { store.preferences.sessionMinutes }, set: { value in store.updatePreferences { $0.sessionMinutes = value } })) {
                         ForEach([5, 10, 15, 20, 30, 60], id: \.self) { Text("\($0) minutes").tag($0) }
                     }.pickerStyle(.menu).disabled(coordinator.isRunning)
+                    if !coordinator.geminiVoiceChoices.isEmpty {
+                        Picker("Gemini voice", selection: Binding(get: { coordinator.geminiVoice ?? .kore },
+                            set: { coordinator.selectGeminiVoice($0) })) {
+                            ForEach(coordinator.geminiVoiceChoices, id: \.self) { voice in
+                                Text(voice.rawValue).tag(voice)
+                            }
+                        }.pickerStyle(.menu).disabled(coordinator.isRunning)
+                            .accessibilityIdentifier("settings-gemini-voice")
+                        Text("Voice changes apply to your next Gemini Live call.")
+                            .font(.footnote).foregroundStyle(MuralColor.secondary)
+                    }
                 } header: { Text("Conversation") } footer: {
                     Text("Ends one conversation after the selected time. Your available Mural minutes are separate.")
                 }

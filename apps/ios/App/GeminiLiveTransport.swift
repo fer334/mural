@@ -48,6 +48,7 @@ import OSLog
     private var usageReported = false
     private var apiKey = ""
     private var instructions = ""
+    private var sessionVoice: GeminiLiveVoice?
     private var socketReady = false
     private var sessionResumptionHandle: String?
     private var activeResumptionHandle: String?
@@ -61,10 +62,13 @@ import OSLog
     private var outputTurnOpen = false
     private let replayAudioLimit = 5 * 1_024 * 1_024
 
-    func connect(key: String, instructions: String, history: [[String: Any]], meaningTargetCode: String? = nil) async throws {
+    func connect(key: String, instructions: String, history: [[String: Any]], meaningTargetCode: String? = nil,
+                 voice: GeminiLiveVoice? = nil) async throws {
         disconnect()
         closing = false; muted = false; connectedAt = .now; pendingHistory = history; sessionStarted = false; usageReported = false
         apiKey = key; self.instructions = instructions
+        let voices = GeminiLiveVoice.choices(for: AIProvider.googleAIStudio.liveModel)
+        sessionVoice = voice.flatMap { voices.contains($0) ? $0 : nil } ?? voices.first
         sessionResumptionHandle = nil; activeResumptionHandle = nil; reconnectAttempts = 0
         let granted = await AVAudioApplication.requestRecordPermission()
         guard granted else { throw LiveTransport.TransportError.microphone }
@@ -96,12 +100,12 @@ import OSLog
         socket.resume()
         let historyTurns = Self.historyTurns(pendingHistory)
         let sessionResumption: [String: Any] = resumptionHandle.map { ["handle": $0] } ?? [:]
+        // Keep one voice through reconnects. A new choice takes effect on the next call.
+        var generationConfig: [String: Any] = ["responseModalities": ["AUDIO"]]
+        if let sessionVoice { generationConfig["speechConfig"] = sessionVoice.speechConfig }
         var setupBody: [String: Any] = [
             "model": "models/\(AIProvider.googleAIStudio.liveModel)",
-            "generationConfig": [
-                "responseModalities": ["AUDIO"],
-                "speechConfig": ["voiceConfig": ["prebuiltVoiceConfig": ["voiceName": "Kore"]]]
-            ],
+            "generationConfig": generationConfig,
             "systemInstruction": ["parts": [["text": self.instructions + """
 
             If the learner just spoke in the practice language and used a useful word or phrase, call propose_vocabulary once before your spoken reply. Use the exact spoken form and a short quote from the learner containing it. Give the dictionary form and a concise meaning in the subtitle language. Never read the flashcard aloud. Then continue the conversation.
@@ -183,6 +187,7 @@ import OSLog
         socket?.cancel(with: .normalClosure, reason: nil); socket = nil
         session?.invalidateAndCancel(); session = nil
         stopAudio()
+        sessionVoice = nil
         apiKey = ""; instructions = ""; pendingHistory = []; pendingControlMessages = []; inFlightControlMessage = nil; sessionResumptionHandle = nil; activeResumptionHandle = nil
         onLevels?(0, 0)
     }

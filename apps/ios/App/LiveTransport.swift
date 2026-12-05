@@ -65,7 +65,7 @@ struct HostedConnectRequest {
     private var hostedCloseRequested = false
 
     func connect(api: APIClient, instructions: String, history: [[String: Any]], hosted: HostedConnectRequest? = nil,
-                 meaningTargetCode: String? = nil) async throws {
+                 meaningTargetCode: String? = nil, geminiVoice: GeminiLiveVoice? = nil) async throws {
         disconnect()
         closing = false
         hostedCloseRequested = false
@@ -74,7 +74,8 @@ struct HostedConnectRequest {
             guard let key = CredentialStore.read(.googleAIStudio) else { throw APIClient.APIError.missingKey }
             usingGemini = true; started = false
             do {
-                try await gemini.connect(key: key, instructions: instructions, history: history, meaningTargetCode: meaningTargetCode)
+                try await gemini.connect(key: key, instructions: instructions, history: history,
+                                         meaningTargetCode: meaningTargetCode, voice: geminiVoice)
                 guard attempt == token else { gemini.disconnect(); usingGemini = false; throw CancellationError() }
                 return
             } catch {

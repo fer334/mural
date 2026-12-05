@@ -235,6 +235,15 @@ import OSLog
     }
     var isRunning: Bool { state == .active || state == .connecting || state == .closing }
     var aiProvider: AIProvider { api.provider }
+    private(set) var geminiVoice = GeminiLiveVoice.selected(for: AIProvider.googleAIStudio.liveModel)
+    var geminiVoiceChoices: [GeminiLiveVoice] {
+        guard conversationProvider == .personalKey, aiProvider == .googleAIStudio else { return [] }
+        return GeminiLiveVoice.choices(for: aiProvider.liveModel)
+    }
+    func selectGeminiVoice(_ voice: GeminiLiveVoice) {
+        guard !isRunning, geminiVoiceChoices.contains(voice), voice.save(for: aiProvider.liveModel) else { return }
+        geminiVoice = voice
+    }
     var language: LanguageModule { store.language }
     var assistantPassage: Passage? { session?.passages.last(where: { $0.speaker == .assistant }) }
     var userPassage: Passage? { session?.passages.last(where: { $0.speaker == .user }) }
@@ -278,6 +287,7 @@ import OSLog
         let history = ConversationContinuation.history(continuing?.passages.map { ($0.speaker, $0.text) } ?? [])
         startingWithHistory = !history.isEmpty
         let instructions = TeachingPolicy.voice(language: language, learner: learner, theme: selectedTheme, interests: store.preferences.interests, meaningLanguage: store.preferences.meaningLanguage)
+        let voice = geminiVoiceChoices.isEmpty ? nil : geminiVoice
         api.conversationProvider = conversationProvider
         api.hostedLease = nil
         if conversationProvider == .personalKey { api.beginVoiceCredential() }
@@ -311,7 +321,7 @@ import OSLog
                 guard self.session?.id == generation, self.state == .connecting else { return }
                 checkingHostedAccess = false
                 try await self.transport.connect(api: self.api, instructions: instructions, history: history, hosted: hosted,
-                                                 meaningTargetCode: self.liveMeaningTargetCode)
+                                                 meaningTargetCode: self.liveMeaningTargetCode, geminiVoice: voice)
                 self.continuationSession = nil; self.continuationOwner = nil; self.continuationReady = false
                 UserDefaults.standard.removeObject(forKey: self.continuationKey)
             }
