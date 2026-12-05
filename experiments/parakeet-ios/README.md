@@ -1,6 +1,12 @@
 # Parakeet Bench for iOS
 
-This is a standalone, synthetic-audio compatibility probe for **iPhone 13 Pro Max / iOS 18.6.2**. It does not change Mural, collect microphone audio, access the conversation archive, send audio to a provider, or replace Gemini's transcript. It does not yet establish the phone will run either model.
+This is a standalone, synthetic-audio compatibility probe for **iPhone 13 Pro Max / iOS 18.6.2**. It does not change Mural, access its conversation archive, send audio to a provider, or replace Gemini's transcript. The optional read-aloud pilot uses the microphone only when you start a recording. It does not yet establish the phone will run either model.
+
+## Voice comparison pilot
+
+After downloading a model (Wi-Fi recommended), use **Compare with your voice** and allow the microphone only when you deliberately start a read-aloud. Run the pilot in airplane mode to verify no network is required. Use the English phrases and the phrase that switches between English and Spanish. The benchmark does not save, export, or upload recorded audio. Its mic is separate from Mural and does not listen while you use Mural.
+
+For comparison, read the same displayed phrase separately in Mural and optionally paste the learner's Gemini transcript into the bench. The bench compares each transcript to the displayed reference locally. This is a practical comparison of two separate reads, not a controlled benchmark on identical PCM; a pause or stumble may change the result. Compare the missing or changed words, not just WER: spelling variants can count as differences without being errors. Treat benchmark speed and thermal state separately from transcription accuracy.
 
 ## Build and run
 
