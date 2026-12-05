@@ -1,0 +1,60 @@
+name: Parakeet Bench iOS
+on:
+  workflow_dispatch:
+  push:
+    branches: [mural-test/parakeet-bench-ios]
+    paths:
+      - 'experiments/parakeet-ios/**'
+      - '.github/workflows/parakeet-bench-ios.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  bench-ipa:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build standalone benchmark and statically check IPA
+        shell: bash
+        run: |
+          bash experiments/parakeet-ios/generate-fixtures.sh
+          xcodebuild -project experiments/parakeet-ios/ParakeetBench.xcodeproj -scheme ParakeetBench \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/parakeet" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build
+          app="$RUNNER_TEMP/parakeet/Build/Products/Release-iphoneos/ParakeetBench.app"
+          xcrun lipo "$app/ParakeetBench" -verify_arch arm64
+          test -f "$app/Resources/fixtures.json"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = com.fer334.parakeetbench
+          case "$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$app/Info.plist")" in
+            18.0|18.0.0) ;;
+            *) echo "::error::Expected an iOS 18.0 deployment target"; exit 1 ;;
+          esac
+          if find "$app" -type d -name '*.mlmodelc' | grep -q .; then
+            echo "::error::Core ML model weights must not ship in the IPA"; exit 1
+          fi
+          stage="$(mktemp -d "$RUNNER_TEMP/parakeet-payload.XXXXXX")"
+          mkdir -p "$stage/Payload"
+          ditto "$app" "$stage/Payload/ParakeetBench.app"
+          ditto -c -k --keepParent "$stage/Payload" "$RUNNER_TEMP/ParakeetBench-iOS-unsigned.ipa"
+          unzip -tq "$RUNNER_TEMP/ParakeetBench-iOS-unsigned.ipa"
+      - name: Publish independent benchmark IPA
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          [[ "$GITHUB_REF" == refs/heads/mural-test/parakeet-bench-ios ]] || exit 0
+          tag="parakeet-bench-${GITHUB_SHA:0:12}"
+          ipa="$RUNNER_TEMP/ParakeetBench-iOS-unsigned.ipa"
+          if gh release view "$tag" --json assets >/dev/null 2>&1; then
+            gh release upload "$tag" "$ipa"
+          else
+            gh release create "$tag" "$ipa" --target "$GITHUB_SHA" --prerelease \
+              --title "Parakeet Bench iOS · $tag" \
+              --notes 'Standalone synthetic-audio benchmark, not the Mural app. Unsigned arm64 IPA for physical iPhones running iOS 18 or newer. Re-sign for the device.'
+          fi
