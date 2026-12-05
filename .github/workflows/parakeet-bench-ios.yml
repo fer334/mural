@@ -37,11 +37,61 @@ jobs:
           if find "$app" -type d -name '*.mlmodelc' | grep -q .; then
             echo "::error::Core ML model weights must not ship in the IPA"; exit 1
           fi
+          # Keep display metadata explicit for sideloading tools, and include a real icon.
+          python3 - "$app" <<'PY'
+          from pathlib import Path
+          import math
+          import plistlib
+          import struct
+          import sys
+          import zlib
+
+          app = Path(sys.argv[1])
+          info = app / "Info.plist"
+          data = plistlib.loads(info.read_bytes())
+          data.update(CFBundleDisplayName="Parakeet Bench", CFBundleName="Parakeet Bench",
+                      CFBundleVersion="2", CFBundleIconFile="BenchIcon.png",
+                      CFBundleIconFiles=["BenchIcon.png"],
+                      CFBundleIcons={"CFBundlePrimaryIcon": {"CFBundleIconFiles": ["BenchIcon.png"]}})
+          info.write_bytes(plistlib.dumps(data, fmt=plistlib.FMT_XML))
+
+          size = 120
+          def chunk(tag, payload):
+              return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", zlib.crc32(tag + payload))
+          pixels = bytearray()
+          for y in range(size):
+              pixels.append(0)
+              for x in range(size):
+                  wave_y = 60 + 24 * math.sin((x - 17) / 10) * math.sin(math.pi * (x - 17) / 86)
+                  pixels.extend((255, 246, 221) if 17 <= x <= 103 and abs(y - wave_y) < 4 else (10, 79, 68))
+          header = struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)
+          (app / "BenchIcon.png").write_bytes(bytes.fromhex("89504e470d0a1a0a") +
+              chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b""))
+          PY
           stage="$(mktemp -d "$RUNNER_TEMP/parakeet-payload.XXXXXX")"
           mkdir -p "$stage/Payload"
           ditto "$app" "$stage/Payload/ParakeetBench.app"
           ditto -c -k --keepParent "$stage/Payload" "$RUNNER_TEMP/ParakeetBench-iOS-unsigned.ipa"
           unzip -tq "$RUNNER_TEMP/ParakeetBench-iOS-unsigned.ipa"
+          python3 - "$RUNNER_TEMP/ParakeetBench-iOS-unsigned.ipa" <<'PY'
+          import plistlib
+          import sys
+          import zipfile
+
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              root = "Payload/ParakeetBench.app/"
+              assert {name.split("/")[0] for name in archive.namelist()} == {"Payload"}
+              info = plistlib.loads(archive.read(root + "Info.plist"))
+              assert info["CFBundleDisplayName"] == info["CFBundleName"] == "Parakeet Bench"
+              assert info["CFBundleIdentifier"] == "com.fer334.parakeetbench"
+              assert info["CFBundleSupportedPlatforms"] == ["iPhoneOS"]
+              assert info["CFBundlePackageType"] == "APPL"
+              assert info["CFBundleShortVersionString"] and info["CFBundleVersion"] == "2"
+              assert info["MinimumOSVersion"] in ("18.0", "18.0.0")
+              assert len(archive.read(root + info["CFBundleExecutable"])) > 0
+              assert archive.read(root + info["CFBundleIconFile"]).startswith(bytes.fromhex("89504e470d0a1a0a"))
+              print("Validated Parakeet Bench metadata, executable and icon in the finished IPA.")
+          PY
       - name: Publish independent benchmark IPA
         shell: bash
         env:
