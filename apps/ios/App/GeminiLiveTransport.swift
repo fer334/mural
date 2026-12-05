@@ -232,6 +232,8 @@ import OSLog
     private func startAudio() throws {
         let engine = AVAudioEngine()
         let input = engine.inputNode
+        // Enable acoustic echo cancellation before reading the input format or installing a tap.
+        try input.setVoiceProcessingEnabled(true)
         let sourceFormat = input.outputFormat(forBus: 0)
         guard sourceFormat.sampleRate > 0, sourceFormat.channelCount > 0,
               let outputFormat = AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1),
