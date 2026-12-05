@@ -19,11 +19,23 @@ final class GeminiVoicePreview {
     @ObservationIgnored private var player: AVAudioPlayer?
     @ObservationIgnored private var audioBeforeSample: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
 
+    @ObservationIgnored private let cache = GeminiVoiceSampleCache(directory:
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("MuralGeminiVoiceSamples", isDirectory: true))
+
     private enum PlaybackFailure: Error { case unavailable }
 
     func play(voice: GeminiLiveVoice, model: String, key: String, permitted: @escaping () -> Bool) {
         guard !loading, !playing, permitted() else { return }
         stop()
+        if let cached = cache.sample(for: voice, model: model) {
+            do {
+                try playWave(cached, generation: generation)
+            } catch {
+                message = "The saved sample could not play. Check your audio output and media volume."
+            }
+            return
+        }
         guard var components = URLComponents(string: "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent") else { return }
         components.queryItems = [URLQueryItem(name: "key", value: key)]
         guard let url = components.url else { return }
@@ -52,14 +64,8 @@ final class GeminiVoicePreview {
                 guard let self, generation == id, !Task.isCancelled else { return }
                 guard permitted() else { stop(); return }
                 finishDownload()
-                let player = try startPlayback(wave)
-                self.player = player
-                playing = true
-                playbackEnd = Task { [weak self] in
-                    do { try await Task.sleep(for: .seconds(player.duration + 0.25)) } catch { return }
-                    guard let self, generation == id else { return }
-                    stop()
-                }
+                cache.store(wave, for: voice, model: model)
+                try playWave(wave, generation: id)
             } catch is CancellationError {
                 guard let self, generation == id else { return }
                 stop()
@@ -88,6 +94,17 @@ final class GeminiVoicePreview {
         restoreAudioSession()
         playing = false
         message = nil
+    }
+
+    private func playWave(_ wave: Data, generation id: UUID) throws {
+        let player = try startPlayback(wave)
+        self.player = player
+        playing = true
+        playbackEnd = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(player.duration + 0.25)) } catch { return }
+            guard let self, generation == id else { return }
+            stop()
+        }
     }
 
     private func startPlayback(_ wave: Data) throws -> AVAudioPlayer {

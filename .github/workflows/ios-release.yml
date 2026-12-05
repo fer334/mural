@@ -8,6 +8,7 @@ on:
       - practice-report-ios
       - mural-test/voice-picker-ios
       - mural-test/voice-preview-ios
+      - mural-test/voice-preview-cache-ios
     paths:
       - .github/workflows/ios-release.yml
       - 'apps/ios/**'
@@ -33,7 +34,7 @@ jobs:
           persist-credentials: false
 
       - name: Test iOS learning and review logic
-        if: github.ref == 'refs/heads/practice-report-ios' || github.ref == 'refs/heads/mural-test/voice-picker-ios' || github.ref == 'refs/heads/mural-test/voice-preview-ios'
+        if: github.ref == 'refs/heads/practice-report-ios' || github.ref == 'refs/heads/mural-test/voice-picker-ios' || github.ref == 'refs/heads/mural-test/voice-preview-ios' || github.ref == 'refs/heads/mural-test/voice-preview-cache-ios'
         run: swift test --package-path apps/ios
 
       - name: Build Mural for physical iPhones

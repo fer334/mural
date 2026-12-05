@@ -620,7 +620,7 @@ struct SettingsView: View {
         if let message = voicePreview.message {
             Text(message).font(.footnote).foregroundStyle(MuralColor.secondary)
         }
-        Text("A sample sends a fixed phrase to Google with your key and may count toward API usage. It never uses your microphone. Voice changes apply to your next call.")
+        Text("The first play of each voice sends a fixed phrase to Google and may count toward API usage. Saved samples play from your device without using Gemini. Samples never use your microphone. Voice changes apply to your next call.")
             .font(.footnote).foregroundStyle(MuralColor.secondary)
     }
 
