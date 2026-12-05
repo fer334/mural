@@ -57,6 +57,21 @@ import MuralCore
         else { archive.sessions.append(session) }
         persist()
     }
+    func savePracticeReview(_ report: PracticeReview, sessionID: UUID, input: PracticeReviewInput) throws {
+        guard let index = archive.sessions.firstIndex(where: { $0.id == sessionID }),
+              archive.sessions[index].endedAt != nil,
+              PracticeReviewInput(session: archive.sessions[index]) == input else {
+            throw PracticeReview.ReviewError.conversationChanged
+        }
+        let previous = archive.sessions[index].practiceReview
+        archive.sessions[index].practiceReview = report
+        persist()
+        if error != nil {
+            archive.sessions[index].practiceReview = previous
+            if let restored = try? archive.encoded() { document.payload = restored }
+            throw CocoaError(.fileWriteUnknown)
+        }
+    }
     func deleteSession(_ id: UUID) { onSessionInvalidation?(id); archive.sessions.removeAll { $0.id == id }; persist() }
     func hideWord(_ id: String) { archive.preferences.hiddenWords.append(id); persist() }
     func correctPassage(sessionID: UUID, passageID: String, text: String) {

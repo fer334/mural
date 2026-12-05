@@ -158,6 +158,7 @@ public struct SessionRecord: Codable, Identifiable, Sendable {
     public var title: String
     public var fragments: [Fragment] = []
     public var assessments: [Assessment] = []
+    public var practiceReview: PracticeReview?
     public var translations: [String: String] = [:]
     public var topics: [TopicBrief] = []
     public var voiceSeconds: Double = 0
@@ -177,6 +178,7 @@ public struct SessionRecord: Codable, Identifiable, Sendable {
     public mutating func append(_ fragment: Fragment) {
         guard !fragments.contains(where: { $0.id == fragment.id }) else { return }
         fragments.append(fragment)
+        if fragment.speaker == .user { practiceReview = nil }
         invalidateChangedAssessments()
     }
     public mutating func invalidateChangedAssessments() {
@@ -193,6 +195,7 @@ public struct SessionRecord: Codable, Identifiable, Sendable {
     }
     public mutating func correctFragment(id: String, text: String) {
         guard let index = fragments.firstIndex(where: { $0.id == id }) else { return }
+        if fragments[index].speaker == .user { practiceReview = nil }
         fragments[index].previousTexts.append(fragments[index].text)
         fragments[index].text = text; fragments[index].revision += 1
         translations = translations.filter { !Self.translationKey($0.key, includesFragment: id) }
@@ -275,7 +278,8 @@ public struct Archive: Codable, Sendable {
             guard s.voiceSeconds.isFinite, (0...31_536_000).contains(s.voiceSeconds),
                   [s.inputTokens, s.outputTokens, s.searchCalls].allSatisfy({ (0...1_000_000_000).contains($0) }),
                   validDate(s.startedAt), s.endedAt.map(validDate) ?? true,
-                  s.assessments.allSatisfy({ validDate($0.createdAt) }) else { throw ArchiveError.invalid }
+                  s.assessments.allSatisfy({ validDate($0.createdAt) }),
+                  s.practiceReview?.isBounded ?? true else { throw ArchiveError.invalid }
             guard Set(s.fragments.map(\.id)).count == s.fragments.count,
                   s.fragments.allSatisfy({ $0.startMS >= 0 && $0.endMS >= $0.startMS && $0.text.count <= 50_000 &&
                       (0...1_000_000).contains($0.revision) && validDate($0.receivedAt) }),

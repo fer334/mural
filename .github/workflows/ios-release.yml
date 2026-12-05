@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - gemini-pr-129
+      - practice-report-ios
     paths:
       - .github/workflows/ios-release.yml
       - 'apps/ios/**'
@@ -28,6 +29,10 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+
+      - name: Test iOS learning and review logic
+        if: github.ref == 'refs/heads/practice-report-ios'
+        run: swift test --package-path apps/ios
 
       - name: Build Mural for physical iPhones
         shell: bash

@@ -153,7 +153,7 @@ struct WordsView: View {
             }.padding(26)
         }.foregroundStyle(MuralColor.ink).searchable(text: $search, prompt: "Find a word")
             .sheet(item: $selected) { word in WordDetailView(word: word, store: coordinator.store) }
-            .sheet(isPresented: $sessions) { SessionHistoryView(store: coordinator.store) }
+            .sheet(isPresented: $sessions) { SessionHistoryView(coordinator: coordinator) }
             .sheet(item: $flashcards) { session in FlashcardsView(deck: session.deck) }
     }
 }
@@ -268,7 +268,8 @@ struct TranscriptView: View {
 }
 
 struct SessionHistoryView: View {
-    let store: LearningStore
+    let coordinator: ConversationCoordinator
+    private var store: LearningStore { coordinator.store }
     @State private var selected: SessionRecord?
     @State private var deleting: SessionRecord?
     @Environment(\.dismiss) private var dismiss
@@ -287,7 +288,7 @@ struct SessionHistoryView: View {
             }.scrollContentBackground(.hidden).background(MuralColor.cream)
                 .navigationTitle("Past conversations").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-        }.sheet(item: $selected) { session in EditableTranscriptView(sessionID: session.id, store: store) }
+        }.sheet(item: $selected) { session in EditableTranscriptView(sessionID: session.id, coordinator: coordinator) }
             .confirmationDialog("Delete this conversation and its learning evidence?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
                 Button("Delete conversation", role: .destructive) { if let deleting { store.deleteSession(deleting.id) }; deleting = nil }
             }
@@ -304,8 +305,10 @@ struct BackupDocument: FileDocument {
 
 struct EditableTranscriptView: View {
     let sessionID: UUID
-    let store: LearningStore
+    let coordinator: ConversationCoordinator
+    private var store: LearningStore { coordinator.store }
     @Environment(\.dismiss) private var dismiss
+    @State private var reviewError: String?
     @State private var editingID: String?
     @State private var editedText = ""
     private var session: SessionRecord? { store.sessions.first { $0.id == sessionID } }
@@ -313,6 +316,9 @@ struct EditableTranscriptView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
+                    if let session, session.endedAt != nil, session.providerID == "gemini-live" {
+                        reviewSection(session)
+                    }
                     ForEach(session?.passages ?? []) { passage in
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
@@ -345,6 +351,66 @@ struct EditableTranscriptView: View {
                     }
             }.presentationDetents([.medium, .large])
         }
+    }
+
+    private func reviewSection(_ session: SessionRecord) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Practice review").font(.headline)
+            if let report = session.practiceReview {
+                if report.isEmpty {
+                    Text("There wasn’t enough clear learner speech for a reliable review.")
+                        .foregroundStyle(MuralColor.secondary)
+                }
+                if let strength = report.strength {
+                    Text("What you did well").font(.subheadline.bold())
+                    Text(strength.quote).italic()
+                    Text(strength.explanation)
+                }
+                ForEach(Array(report.corrections.enumerated()), id: \.offset) { row in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(row.element.kind == .error ? "Correction" : "More natural").font(.subheadline.bold())
+                        Text(row.element.quote).foregroundStyle(MuralColor.secondary)
+                        Text(row.element.replacement).bold()
+                        Text(row.element.explanation)
+                    }
+                }
+                if let practice = report.practice {
+                    Text("Try next time").font(.subheadline.bold())
+                    Text(practice)
+                }
+            } else if coordinator.reviewsInProgress.contains(sessionID) {
+                ProgressView("Preparing your review…")
+            } else if !PracticeReviewInput(session: session).hasEnoughEvidence {
+                Text("This conversation has too little learner speech for a review.")
+                    .foregroundStyle(MuralColor.secondary)
+            } else {
+                Text("This sends your part of the transcript to Google AI Studio using your saved key. No audio is sent for the review.")
+                    .font(.footnote).foregroundStyle(MuralColor.secondary)
+                if coordinator.isRunning {
+                    Text("Finish your current conversation before requesting a review.").font(.footnote)
+                }
+                if !coordinator.hasAIConsent {
+                    Text("Enable AI processing in Talk before requesting a review.").font(.footnote)
+                }
+                if let reviewError { Text(reviewError).font(.footnote).foregroundStyle(MuralColor.secondary) }
+                Button(reviewError == nil ? "View practice review" : "Try again") {
+                    reviewError = nil
+                    Task {
+                        do { try await coordinator.generatePracticeReview(sessionID: sessionID) }
+                        catch is CancellationError { }
+                        catch let error as PracticeReview.ReviewError {
+                            reviewError = error.localizedDescription
+                        }
+                        catch {
+                            reviewError = "Couldn’t prepare the review. Check your Google AI Studio key, quota and connection, then try again."
+                        }
+                    }
+                }.buttonStyle(.borderedProminent)
+                    .disabled(coordinator.isRunning || !coordinator.hasAIConsent)
+                    .accessibilityIdentifier("generate-practice-review")
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16).background(.white, in: RoundedRectangle(cornerRadius: 16))
     }
 }
 

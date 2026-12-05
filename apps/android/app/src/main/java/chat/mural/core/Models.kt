@@ -100,7 +100,8 @@ data class WordProposal(
 data class Assessment(
     val passageID: String, val revisionKey: String, val outcome: Outcome, var suggestedLevel: Int,
     var nextGoal: String, var capability: String, var words: List<WordProposal>,
-    val createdAt: Double = nowSeconds(), val context: String = "free", val textAssemblyVersion: Int? = null
+    val createdAt: Double = nowSeconds(), val context: String = "free", val textAssemblyVersion: Int? = null,
+    val vocabularyOnly: Boolean? = null
 )
 
 @Serializable
@@ -124,16 +125,24 @@ data class SessionRecord(
     var fragments: MutableList<Fragment> = mutableListOf(), var assessments: MutableList<Assessment> = mutableListOf(),
     var translations: MutableMap<String,String> = mutableMapOf(), var topics: MutableList<TopicBrief> = mutableListOf(),
     var voiceSeconds: Double = 0.0, var usageFinal: Boolean = false, var inputTokens: Int = 0,
-    var outputTokens: Int = 0, var searchCalls: Int = 0, var endReason: String? = null
+    var outputTokens: Int = 0, var searchCalls: Int = 0, var endReason: String? = null,
+    // Preserve iOS reviews across backups; Android does not generate or display them.
+    var practiceReview: JsonObject? = null
 ) {
     val passages get() = Transcript.passages(fragments)
     // Voice captions use the provider timeline, not time since the local connection attempt.
     val nextTypedVoiceOffsetMS get() = (fragments.maxOfOrNull { it.endMS } ?: 0).coerceAtMost(Int.MAX_VALUE - 2) + 1
-    fun append(f: Fragment) { if (fragments.none { it.id == f.id }) { fragments += f; invalidateChangedAssessments() } }
+    fun append(f: Fragment) {
+        if (fragments.any { it.id == f.id }) return
+        fragments += f
+        if (f.speaker == Speaker.user) practiceReview = null
+        invalidateChangedAssessments()
+    }
     fun invalidateChangedAssessments() { val current = passages.associate { it.id to it.revisionKey }; assessments.removeAll { current[it.passageID] != it.revisionKey } }
     fun correctFragment(id: String, text: String) {
         val i = fragments.indexOfFirst { it.id == id }; if (i < 0) return
         val f = fragments[i]; fragments[i] = f.copy(previousTexts = f.previousTexts + f.text, text = text, revision = f.revision + 1)
+        if (f.speaker == Speaker.user) practiceReview = null
         translations.keys.filter { translationKeyIncludesFragment(it, id) }.forEach { translations.remove(it) }
         invalidateChangedAssessments()
     }
