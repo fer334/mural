@@ -3,7 +3,7 @@ set -euo pipefail
 cd -- "$(dirname -- "$0")"
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
-mkdir -p Resources
+mkdir -p BenchFixtures
 voices=$(say -v '?')
 voice_for() {
   printf '%s\n' "$voices" | awk -v locale="$1" '{for (i = 2; i < NF; i++) if ($i == locale) { for (j = 1; j < i; j++) printf "%s%s", (j == 1 ? "" : " "), $j; printf "\n"; exit }}'
@@ -44,12 +44,12 @@ fixtures = [
 ]
 manifest = []
 for name, label, reference, parts in fixtures:
-    with wave.open(f"Resources/{name}.wav", "wb") as output:
+    with wave.open(f"BenchFixtures/{name}.wav", "wb") as output:
         output.setparams((1, 2, 16_000, 0, "NONE", "not compressed"))
         for part in parts:
             with wave.open(str(root / f"{part}.wav"), "rb") as source:
                 assert (source.getnchannels(), source.getsampwidth(), source.getframerate()) == (1, 2, 16_000)
                 output.writeframes(source.readframes(source.getnframes()))
     manifest.append(dict(id=name, label=label, reference=reference))
-Path("Resources/fixtures.json").write_text(json.dumps(manifest) + "\n", encoding="utf-8")
+Path("BenchFixtures/fixtures.json").write_text(json.dumps(manifest) + "\n", encoding="utf-8")
 PY

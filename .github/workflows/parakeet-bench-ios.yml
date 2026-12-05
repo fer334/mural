@@ -28,7 +28,7 @@ jobs:
             ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build
           app="$RUNNER_TEMP/parakeet/Build/Products/Release-iphoneos/ParakeetBench.app"
           xcrun lipo "$app/ParakeetBench" -verify_arch arm64
-          test -f "$app/Resources/fixtures.json"
+          test -f "$app/BenchFixtures/fixtures.json"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = com.fer334.parakeetbench
           case "$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$app/Info.plist")" in
             18.0|18.0.0) ;;
@@ -50,7 +50,7 @@ jobs:
           info = app / "Info.plist"
           data = plistlib.loads(info.read_bytes())
           data.update(CFBundleDisplayName="Parakeet Bench", CFBundleName="Parakeet Bench",
-                      CFBundleVersion="2", CFBundleIconFile="BenchIcon.png",
+                      CFBundleVersion="3", CFBundleIconFile="BenchIcon.png",
                       CFBundleIconFiles=["BenchIcon.png"],
                       CFBundleIcons={"CFBundlePrimaryIcon": {"CFBundleIconFiles": ["BenchIcon.png"]}})
           info.write_bytes(plistlib.dumps(data, fmt=plistlib.FMT_XML))
@@ -71,6 +71,22 @@ jobs:
           stage="$(mktemp -d "$RUNNER_TEMP/parakeet-payload.XXXXXX")"
           mkdir -p "$stage/Payload"
           ditto "$app" "$stage/Payload/ParakeetBench.app"
+          # Read the staged bundle using Foundation, as an importer would, not just as a raw plist.
+          cat > "$stage/verify-bundle.swift" <<'SWIFT'
+          import Foundation
+          let url = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+          guard let app = Bundle(url: url),
+                app.bundleIdentifier == "com.fer334.parakeetbench",
+                app.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String == "Parakeet Bench",
+                let fixtures = app.resourceURL?.appendingPathComponent("BenchFixtures/fixtures.json"),
+                FileManager.default.fileExists(atPath: fixtures.path),
+                let executable = app.executableURL,
+                FileManager.default.isExecutableFile(atPath: executable.path) else {
+              fatalError("Foundation did not recognize the iOS app bundle or locate its fixtures.")
+          }
+          print("Foundation recognizes Parakeet Bench and locates its executable and fixtures.")
+          SWIFT
+          xcrun swift "$stage/verify-bundle.swift" "$stage/Payload/ParakeetBench.app"
           ditto -c -k --keepParent "$stage/Payload" "$RUNNER_TEMP/ParakeetBench-iOS-unsigned.ipa"
           unzip -tq "$RUNNER_TEMP/ParakeetBench-iOS-unsigned.ipa"
           python3 - "$RUNNER_TEMP/ParakeetBench-iOS-unsigned.ipa" <<'PY'
@@ -83,10 +99,12 @@ jobs:
               assert {name.split("/")[0] for name in archive.namelist()} == {"Payload"}
               info = plistlib.loads(archive.read(root + "Info.plist"))
               assert info["CFBundleDisplayName"] == info["CFBundleName"] == "Parakeet Bench"
+              assert not any(name.startswith(root + "Resources/") for name in archive.namelist())
+              assert archive.read(root + "BenchFixtures/fixtures.json")
               assert info["CFBundleIdentifier"] == "com.fer334.parakeetbench"
               assert info["CFBundleSupportedPlatforms"] == ["iPhoneOS"]
               assert info["CFBundlePackageType"] == "APPL"
-              assert info["CFBundleShortVersionString"] and info["CFBundleVersion"] == "2"
+              assert info["CFBundleShortVersionString"] and info["CFBundleVersion"] == "3"
               assert info["MinimumOSVersion"] in ("18.0", "18.0.0")
               assert len(archive.read(root + info["CFBundleExecutable"])) > 0
               assert archive.read(root + info["CFBundleIconFile"]).startswith(bytes.fromhex("89504e470d0a1a0a"))

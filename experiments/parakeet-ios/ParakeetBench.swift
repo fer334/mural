@@ -66,7 +66,7 @@ private enum Bench {
 
     static func run(_ variant: Variant) async throws -> String {
         guard installed(variant) else { throw BenchError.invalidDownload }
-        let manifest = Bundle.main.resourceURL?.appending(path: "Resources/fixtures.json")
+        let manifest = Bundle.main.resourceURL?.appending(path: "BenchFixtures/fixtures.json")
         guard let manifest, let data = try? Data(contentsOf: manifest) else { throw BenchError.missingFixtures }
         let fixtures = try JSONDecoder().decode([Fixture].self, from: data)
         guard fixtures.count == 3 else { throw BenchError.missingFixtures }

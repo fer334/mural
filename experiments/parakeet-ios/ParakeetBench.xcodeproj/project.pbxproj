@@ -45,7 +45,7 @@
 		A00000000000000000000011 = { isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/FluidInference/FluidAudio.git"; requirement = { kind = revision; revision = 503b4bd1bbf7220882de39fe8ae6716aae4132da; }; };
 		A00000000000000000000012 = { isa = XCSwiftPackageProductDependency; package = A00000000000000000000011; productName = FluidAudio; };
 		A00000000000000000000013 = { isa = PBXBuildFile; productRef = A00000000000000000000012; };
-		A00000000000000000000015 = { isa = PBXFileReference; lastKnownFileType = folder; path = Resources; sourceTree = "<group>"; };
+		A00000000000000000000015 = { isa = PBXFileReference; lastKnownFileType = folder; path = BenchFixtures; sourceTree = "<group>"; };
 		A00000000000000000000016 = { isa = PBXBuildFile; fileRef = A00000000000000000000015; };
 		A00000000000000000000017 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000016); runOnlyForDeploymentPostprocessing = 0; };
 	};
