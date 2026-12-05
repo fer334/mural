@@ -277,7 +277,8 @@ import OSLog
         let continuingOwner = continuationOwner
         let history = ConversationContinuation.history(continuing?.passages.map { ($0.speaker, $0.text) } ?? [])
         startingWithHistory = !history.isEmpty
-        let instructions = TeachingPolicy.voice(language: language, learner: learner, theme: selectedTheme, interests: store.preferences.interests, meaningLanguage: store.preferences.meaningLanguage)
+        let instructions = TeachingPolicy.voice(language: language, learner: learner, theme: selectedTheme, interests: "", meaningLanguage: store.preferences.meaningLanguage,
+                                                profile: store.practiceProfile)
         api.conversationProvider = conversationProvider
         api.hostedLease = nil
         if conversationProvider == .personalKey { api.beginVoiceCredential() }

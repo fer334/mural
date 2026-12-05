@@ -17,7 +17,11 @@ import MuralCore
     let container: ModelContainer
     private var document: StoredArchive
     private let migrationBackupURL: URL?
+    private let inMemory: Bool
+    private static let practiceProfilesKey = "mural.practiceProfiles.v1"
+    private var practiceProfiles: [String: PracticeProfile] = [:]
     init(inMemory: Bool = false) throws {
+        self.inMemory = inMemory
         migrationBackupURL = inMemory ? nil : URL.applicationSupportDirectory
             .appendingPathComponent("Mural", isDirectory: true)
             .appendingPathComponent("before-language-modules.json")
@@ -40,9 +44,32 @@ import MuralCore
         } else {
             document = StoredArchive(payload: try Archive().encoded()); context.insert(document)
         }
+        if !inMemory, let data = UserDefaults.standard.data(forKey: Self.practiceProfilesKey), data.count <= 40_000,
+           let profiles = try? JSONDecoder().decode([String: PracticeProfile].self, from: data) {
+            practiceProfiles = profiles.filter { LanguageRegistry.module(for: $0.key) != nil }.mapValues { $0.bounded() }
+        }
         persist()
     }
     var preferences: Preferences { archive.preferences }
+    var practiceProfile: PracticeProfile { practiceProfiles[language.id] ?? PracticeProfile() }
+
+    func savePracticeProfile(_ profile: PracticeProfile) {
+        practiceProfiles[language.id] = profile.bounded()
+        persistPracticeProfiles()
+    }
+
+    func deletePracticeProfile() {
+        practiceProfiles.removeValue(forKey: language.id)
+        persistPracticeProfiles()
+    }
+
+    private func persistPracticeProfiles() {
+        guard !inMemory else { return }
+        if practiceProfiles.isEmpty { UserDefaults.standard.removeObject(forKey: Self.practiceProfilesKey) }
+        else if let data = try? JSONEncoder().encode(practiceProfiles) {
+            UserDefaults.standard.set(data, forKey: Self.practiceProfilesKey)
+        }
+    }
     var language: LanguageModule { LanguageRegistry.module(for: preferences.learningLanguageID)! }
     var sessions: [SessionRecord] { archive.sessions.sorted { $0.startedAt > $1.startedAt } }
     var learningSessions: [SessionRecord] { sessions.filter { $0.languageID == language.id } }
@@ -93,7 +120,8 @@ import MuralCore
             }
         }
         archive.sessions.forEach { onSessionInvalidation?($0.id) }
-        archive.sessions = []; archive.preferences.hiddenWords = []; persist()
+        archive.sessions = []; archive.preferences.hiddenWords = []; archive.preferences.interests = ""; persist()
+        if error == nil { practiceProfiles.removeAll(); persistPracticeProfiles() }
     }
     func exportData() throws -> Data { try archive.encoded() }
     func importData(_ data: Data) throws {

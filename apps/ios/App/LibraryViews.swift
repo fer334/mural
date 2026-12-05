@@ -456,7 +456,7 @@ struct SettingsView: View {
                     Picker("Meaning language", selection: Binding(get: { store.preferences.meaningLanguage }, set: { coordinator.selectMeaningLanguage($0) })) {
                         ForEach(MeaningLanguages.all, id: \.self) { Text($0) }
                     }.pickerStyle(.menu).disabled(coordinator.isRunning)
-                    NavigationLink("Interests") { InterestsSettingsView(coordinator: coordinator) }
+                    NavigationLink("Practice profile") { PracticeProfileSettingsView(coordinator: coordinator) }
                         .disabled(coordinator.isRunning)
                     Text("Corrections happen gently as you talk.")
                         .font(.footnote).foregroundStyle(MuralColor.secondary)
@@ -593,18 +593,49 @@ private extension ProviderFailureKind {
     }
 }
 
-private struct InterestsSettingsView: View {
+private struct PracticeProfileSettingsView: View {
     let coordinator: ConversationCoordinator
+    @State private var draft = PracticeProfile()
+    @State private var confirmingDeletion = false
+
     var body: some View {
         Form {
             Section {
-                TextField("A few things you enjoy", text: Binding(get: { coordinator.store.preferences.interests }, set: { value in
-                    coordinator.store.updatePreferences { $0.interests = String(value.prefix(500)) }
-                }), axis: .vertical)
-                .lineLimit(4...10).disabled(coordinator.isRunning)
-                .accessibilityIdentifier("settings-interests")
-            } footer: { Text("Helps Mural suggest conversations that matter to you. Saved as you type on this iPhone.") }
-        }.scrollContentBackground(.hidden).background(MuralColor.cream).navigationTitle("Interests")
+                TextField("A few things you enjoy", text: $draft.interests, axis: .vertical)
+                    .lineLimit(2...4).accessibilityIdentifier("settings-interests")
+                TextField("What you want to practise", text: $draft.goal, axis: .vertical)
+                    .lineLimit(2...4)
+                Picker("My level", selection: $draft.level) {
+                    Text("Not set").tag(nil as PracticeLevel?)
+                    ForEach(PracticeLevel.allCases, id: \.self) { level in
+                        Text(level.rawValue).tag(Optional(level))
+                    }
+                }
+                Toggle("Use my profile in new calls", isOn: $draft.sharesWithProvider)
+                Button("Save profile") {
+                    coordinator.store.savePracticeProfile(draft)
+                    draft = coordinator.store.practiceProfile
+                }
+                .disabled(draft.bounded() == coordinator.store.practiceProfile)
+            } header: {
+                Text(coordinator.language.name)
+            } footer: {
+                Text("Your profile stays on this iPhone and is separate for each language. If you turn on sharing and save, Mural sends the interests, goal and self-selected level you enter to the voice provider when you start a call. Do not enter sensitive details. Your level is not a certification.")
+            }
+            if !coordinator.store.preferences.interests.isEmpty, draft.interests.isEmpty {
+                Button("Copy interests from previous settings") { draft.interests = coordinator.store.preferences.interests }
+            }
+            Button("Delete this language’s profile", role: .destructive) { confirmingDeletion = true }
+                .disabled(coordinator.store.practiceProfile == PracticeProfile())
+        }.disabled(coordinator.isRunning)
+            .scrollContentBackground(.hidden).background(MuralColor.cream).navigationTitle("Practice profile")
+            .onAppear { draft = coordinator.store.practiceProfile }
+            .confirmationDialog("Delete this practice profile?", isPresented: $confirmingDeletion, titleVisibility: .visible) {
+                Button("Delete profile", role: .destructive) {
+                    coordinator.store.deletePracticeProfile()
+                    draft = PracticeProfile()
+                }
+            }
     }
 }
 
