@@ -12,10 +12,10 @@ final class PracticeLevelReviewTests: XCTestCase {
                                text: "We talked about \(topic) during the afternoon because my classmates wanted to exchange ideas.",
                                startMS: 10, endMS: 100, typed: typed))
         record.append(Fragment(speaker: .assistant, text: "Assistant marker should never be shared.",
-                               startMS: 100, endMS: 200))
+                               startMS: 400, endMS: 2_800))
         record.append(Fragment(speaker: .user,
                                text: "Afterwards I wrote down a few suggestions about \(topic) that I can try next week.",
-                               startMS: 200, endMS: 300, typed: typed))
+                               startMS: 3_000, endMS: 3_600, typed: typed))
         return record
     }
 
@@ -39,6 +39,7 @@ final class PracticeLevelReviewTests: XCTestCase {
 
     func testSuggestionIsAnchoredToThreeDifferentSamples() throws {
         let input = PracticeLevelReviewInput(sessions: [session("shipping"), session("design"), session("books")])
+        guard input.samples.count == 3 else { XCTFail("Expected three distinct samples"); return }
         let evidence: [[String: Any]] = input.samples.map {
             ["sampleID": $0.id, "quote": $0.excerpts[0]]
         }
