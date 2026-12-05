@@ -52,7 +52,7 @@ jobs:
           app="$RUNNER_TEMP/mural-ios/Build/Products/Release-iphoneos/Mural.app"
           test -f "$app/Info.plist"
           test -x "$app/Mural"
-          xcrun lipo -verify_arch arm64 "$app/Mural"
+          xcrun lipo "$app/Mural" -verify_arch arm64
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$app/Info.plist")" = iPhoneOS
           stage="$(mktemp -d "$RUNNER_TEMP/mural-payload.XXXXXX")"
           mkdir -p "$stage/Payload"
