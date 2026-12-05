@@ -1,0 +1,89 @@
+name: iOS IPA
+run-name: iOS IPA · ${{ github.ref_name }}
+
+on:
+  push:
+    branches:
+      - gemini-pr-129
+    paths:
+      - .github/workflows/ios-release.yml
+    tags:
+      - 'ios-v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-ipa-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Check out the release source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Build Mural for physical iPhones
+        shell: bash
+        run: |
+          xcodebuild -version
+          xcodebuild \
+            -project apps/ios/Mural.xcodeproj \
+            -scheme Mural \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/mural-ios" \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            DEVELOPMENT_TEAM= CODE_SIGN_ENTITLEMENTS= \
+            PRODUCT_BUNDLE_IDENTIFIER=com.fer334.mural \
+            MURAL_MANAGED_ACCOUNTS_ENABLED=NO MURAL_GOOGLE_SIGN_IN_ENABLED=NO \
+            MURAL_APPLE_SIGN_IN_ENABLED=NO MURAL_APPLE_PURCHASES_ENABLED=NO \
+            build
+
+      - name: Package and validate the unsigned IPA
+        shell: bash
+        run: |
+          app="$RUNNER_TEMP/mural-ios/Build/Products/Release-iphoneos/Mural.app"
+          test -f "$app/Info.plist"
+          test -x "$app/Mural"
+          xcrun lipo -verify_arch arm64 "$app/Mural"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$app/Info.plist")" = iPhoneOS
+          stage="$(mktemp -d "$RUNNER_TEMP/mural-payload.XXXXXX")"
+          mkdir -p "$stage/Payload"
+          ditto "$app" "$stage/Payload/Mural.app"
+          ditto -c -k --keepParent "$stage/Payload" "$RUNNER_TEMP/Mural-iOS-unsigned.ipa"
+          unzip -tq "$RUNNER_TEMP/Mural-iOS-unsigned.ipa"
+          unzip -p "$RUNNER_TEMP/Mural-iOS-unsigned.ipa" Payload/Mural.app/Info.plist >/dev/null
+
+      - name: Publish the IPA to GitHub Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ipa="$RUNNER_TEMP/Mural-iOS-unsigned.ipa"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            tag="$GITHUB_REF_NAME"
+            verify_tag=(--verify-tag)
+          else
+            tag="ios-build-${GITHUB_SHA:0:12}"
+            verify_tag=(--target "$GITHUB_SHA")
+          fi
+          if gh release view "$tag" --json assets > "$RUNNER_TEMP/mural-release.json" 2>/dev/null; then
+            if gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fx "$(basename "$ipa")"; then
+              echo "IPA already published for $tag; keeping the existing asset."
+            else
+              gh release upload "$tag" "$ipa"
+            fi
+          else
+            gh release create "$tag" "$ipa" "${verify_tag[@]}" \
+              --title "Mural iOS · $tag" --prerelease \
+              --notes 'Unsigned arm64 IPA for physical iPhones running iOS 26.1 or later. Re-sign it with a valid Apple certificate and provisioning profile, or use a sideloading tool that signs it for your device. This is not a TestFlight or App Store build.'
+          fi
+          gh release view "$tag" --json url,assets
