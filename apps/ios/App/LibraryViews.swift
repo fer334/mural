@@ -93,11 +93,20 @@ struct CurrentTopicView: View {
 
 struct WordsView: View {
     let coordinator: ConversationCoordinator
+    let showTalk: () -> Void
+    @State private var confirmPractice = false
     @State private var search = ""
     @State private var selected: WordState?
+    @State private var selectedPhrase: SavedPracticePhrase?
     @State private var sessions = false
     @State private var flashcards: FlashcardSession?
     private var learner: LearnerState { coordinator.store.learner }
+    private var practicePhrases: [SavedPracticePhrase] {
+        coordinator.store.practicePhrases.filter {
+            search.isEmpty || $0.phrase.localizedCaseInsensitiveContains(search)
+                || $0.explanation.localizedCaseInsensitiveContains(search)
+        }
+    }
     private var words: [WordState] { learner.words.filter { search.isEmpty || $0.lemma.localizedCaseInsensitiveContains(search) || $0.meaning.localizedCaseInsensitiveContains(search) } }
     var body: some View {
         ScrollView {
@@ -118,7 +127,39 @@ struct WordsView: View {
                     }
                     Text("Familiar words, ready for another conversation.").font(.subheadline).foregroundStyle(MuralColor.secondary)
                 }
-                if words.isEmpty {
+                if !practicePhrases.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Saved practice phrases").font(.headline).accessibilityAddTraits(.isHeader)
+                        if coordinator.supportsPhraseConversation {
+                            Button("Practice these phrases", systemImage: "waveform") { confirmPractice = true }
+                                .buttonStyle(PracticeActionButtonStyle())
+                                .disabled(!coordinator.canStartPhraseConversation)
+                                .accessibilityIdentifier("practice-phrases-in-conversation")
+                            if coordinator.store.practicePhrases.count < 2 {
+                                Text("Save at least two phrases to practice them in a call.")
+                                    .font(.footnote).foregroundStyle(MuralColor.secondary)
+                            }
+                        }
+                        ForEach(practicePhrases) { phrase in
+                            Button {
+                                selectedPhrase = phrase
+                            } label: {
+                                HStack(alignment: .firstTextBaseline) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(phrase.phrase).multilineTextAlignment(.leading)
+                                        if phrase.lastPracticedAt != nil {
+                                            Text("Practiced in conversation").font(.caption).foregroundStyle(MuralColor.secondary)
+                                        }
+                                    }
+                                    Spacer(minLength: 8)
+                                    Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true)
+                                }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(.white, in: RoundedRectangle(cornerRadius: 14))
+                            }.buttonStyle(.plain).accessibilityIdentifier("saved-practice-phrase")
+                        }
+                    }
+                }
+                if words.isEmpty && (search.isEmpty || practicePhrases.isEmpty) {
                     VStack(alignment: .leading, spacing: 18) {
                         Image(systemName: "leaf").font(.system(size: 34, weight: .light))
                         Text(search.isEmpty ? "They’ll grow from here." : "No matching words yet.").font(.system(.title2, design: .rounded, weight: .medium))
@@ -153,9 +194,55 @@ struct WordsView: View {
                 Button("Past conversations", systemImage: "clock.arrow.circlepath") { sessions = true }.font(.subheadline).padding(.vertical, 8)
             }.padding(26)
         }.foregroundStyle(MuralColor.ink).searchable(text: $search, prompt: "Find a word")
+            .confirmationDialog("Practice these phrases?", isPresented: $confirmPractice, titleVisibility: .visible) {
+                Button("Start practice call") {
+                    if coordinator.startPhraseConversation() { showTalk() }
+                }
+            } message: {
+                let examples = coordinator.practiceConversationTargets.map(\.phrase).joined(separator: "\n")
+                Text("Gemini will receive these phrases as additional context, without your original quotes or explanations:\n\n\(examples)")
+            }
             .sheet(item: $selected) { word in WordDetailView(word: word, store: coordinator.store) }
+            .sheet(item: $selectedPhrase) { phrase in PracticePhraseCard(phrase: phrase, store: coordinator.store) }
             .sheet(isPresented: $sessions) { SessionHistoryView(coordinator: coordinator) }
             .sheet(item: $flashcards) { session in FlashcardsView(deck: session.deck) }
+    }
+}
+
+private struct PracticePhraseCard: View {
+    let phrase: SavedPracticePhrase
+    let store: LearningStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var showingAnswer = false
+    @State private var confirmingRemoval = false
+    @State private var saveError: String?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("How would you say this?").font(.headline)
+                    Text(phrase.original).font(.title3).textSelection(.enabled)
+                    if showingAnswer {
+                        Text(phrase.phrase).font(.title2.bold()).textSelection(.enabled)
+                        Text(phrase.explanation).foregroundStyle(MuralColor.secondary)
+                    }
+                    Button(showingAnswer ? "Hide answer" : "Reveal answer") { showingAnswer.toggle() }
+                        .buttonStyle(PracticeActionButtonStyle()).accessibilityIdentifier("reveal-practice-phrase")
+                    Button("Remove saved phrase", role: .destructive) { confirmingRemoval = true }
+                        .padding(.top, 8)
+                    if let saveError { Text(saveError).foregroundStyle(MuralColor.secondary) }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(24)
+            }.background(MuralColor.cream).foregroundStyle(MuralColor.ink)
+                .navigationTitle("Practice phrase").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+                .confirmationDialog("Remove this saved phrase?", isPresented: $confirmingRemoval, titleVisibility: .visible) {
+                    Button("Remove phrase", role: .destructive) {
+                        do { try store.removePracticePhrase(phrase.id); dismiss() }
+                        catch { saveError = "Mural couldn’t remove this phrase. Try again." }
+                    }
+                }
+        }
     }
 }
 
@@ -310,6 +397,7 @@ struct EditableTranscriptView: View {
     private var store: LearningStore { coordinator.store }
     @Environment(\.dismiss) private var dismiss
     @State private var reviewError: String?
+    @State private var savedPhraseError: String?
     @State private var editingID: String?
     @State private var editedText = ""
     private var session: SessionRecord? { store.sessions.first { $0.id == sessionID } }
@@ -373,8 +461,20 @@ struct EditableTranscriptView: View {
                         Text(row.element.quote).foregroundStyle(MuralColor.secondary)
                         Text(row.element.replacement).bold()
                         Text(row.element.explanation)
+                        if store.archive.hasSavedPracticePhrase(row.element.replacement, languageID: session.languageID) {
+                            Label("Saved in Words", systemImage: "checkmark.circle").font(.caption)
+                                .foregroundStyle(MuralColor.secondary)
+                        } else {
+                            Button("Save for practice", systemImage: "bookmark") {
+                                savedPhraseError = nil
+                                do { try store.savePracticePhrase(row.element, from: session.id) }
+                                catch let error as SavedPracticePhrase.SaveError { savedPhraseError = error.localizedDescription }
+                                catch { savedPhraseError = "Mural couldn’t save this phrase. Try again." }
+                            }.buttonStyle(.bordered).accessibilityIdentifier("save-practice-phrase")
+                        }
                     }
                 }
+                if let savedPhraseError { Text(savedPhraseError).font(.footnote).foregroundStyle(MuralColor.secondary) }
                 if let practice = report.practice {
                     Text("Try next time").font(.subheadline.bold())
                     Text(practice)
@@ -406,12 +506,29 @@ struct EditableTranscriptView: View {
                             reviewError = "Couldn’t prepare the review. Check your Google AI Studio key, quota and connection, then try again."
                         }
                     }
-                }.buttonStyle(.borderedProminent)
+                }.buttonStyle(PracticeActionButtonStyle())
                     .disabled(coordinator.isRunning || !coordinator.hasAIConsent)
                     .accessibilityIdentifier("generate-practice-review")
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
             .padding(16).background(.white, in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+/// Give practice actions a readable foreground even inside views tinted Mural ink.
+private struct PracticeActionButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .fontWeight(.semibold)
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(
+                MuralColor.ink.opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.74),
+                in: RoundedRectangle(cornerRadius: 8)
+            )
     }
 }
 

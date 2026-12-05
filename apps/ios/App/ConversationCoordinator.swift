@@ -93,6 +93,8 @@ import OSLog
     var requestAccountFocus = false
     var showAIConsent = false
     private var startAfterConsent = false
+    private var practiceAfterConsent: [SavedPracticePhrase] = []
+    private var activePracticePhrases: [SavedPracticePhrase] = []
     private let api: APIClient
     private(set) var reviewsInProgress: Set<UUID> = []
 
@@ -259,14 +261,36 @@ import OSLog
         case .failed: "Let’s try again"
         }
     }
-    func start() {
+    var supportsPhraseConversation: Bool {
+        language.id == "en" && conversationProvider == .personalKey && api.provider == .googleAIStudio
+    }
+    var practiceConversationTargets: [SavedPracticePhrase] {
+        SavedPhraseConversation.targets(from: store.practicePhrases, languageID: language.id)
+    }
+    var canStartPhraseConversation: Bool {
+        supportsPhraseConversation && !isRunning && !hasContinuation && !practiceConversationTargets.isEmpty
+    }
+
+    @discardableResult func startPhraseConversation() -> Bool {
+        guard canStartPhraseConversation, UIApplication.shared.applicationState == .active,
+              UIApplication.shared.isProtectedDataAvailable else { return false }
+        start(practice: practiceConversationTargets)
+        return true
+    }
+
+    func start() { start(practice: []) }
+
+    private func start(practice: [SavedPracticePhrase]) {
         guard !isRunning, UIApplication.shared.applicationState == .active,
               UIApplication.shared.isProtectedDataAvailable else { return }
         if hasContinuation && !continuationReady {
             notice = "Updating your minutes. You can continue this conversation shortly."
             Task { await refreshContinuation() }; return
         }
-        guard hasAIConsent else { startAfterConsent = true; showAIConsent = true; return }
+        guard practice.isEmpty || (supportsPhraseConversation && !hasContinuation) else { return }
+        guard hasAIConsent else {
+            startAfterConsent = true; practiceAfterConsent = practice; showAIConsent = true; return
+        }
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--preview") { showSettings = true; return }
         #endif
@@ -277,8 +301,11 @@ import OSLog
         error = nil; hostedAccessFailure = nil; notice = nil; lastAssessmentKey = ""
         lastLanguageCheck = ""; pendingCommands = [:]
         state = .connecting; isMuted = false
-        var record = SessionRecord(languageID: language.id, themeID: selectedTheme?.id, title: selectedTheme?.title)
-        if let pendingTopic { record.topics = [pendingTopic] }
+        activePracticePhrases = practice
+        let theme = practice.isEmpty ? selectedTheme : nil
+        var record = SessionRecord(languageID: language.id, themeID: theme?.id,
+                                   title: practice.isEmpty ? theme?.title : "Saved phrase practice")
+        if practice.isEmpty, let pendingTopic { record.topics = [pendingTopic] }
         session = record; store.save(record)
         let generation = record.id
         let learner = store.learner
@@ -286,7 +313,8 @@ import OSLog
         let continuingOwner = continuationOwner
         let history = ConversationContinuation.history(continuing?.passages.map { ($0.speaker, $0.text) } ?? [])
         startingWithHistory = !history.isEmpty
-        let instructions = TeachingPolicy.voice(language: language, learner: learner, theme: selectedTheme, interests: store.preferences.interests, meaningLanguage: store.preferences.meaningLanguage)
+        let instructions = TeachingPolicy.voice(language: language, learner: learner, theme: theme, interests: store.preferences.interests, meaningLanguage: store.preferences.meaningLanguage)
+            + SavedPhraseConversation.instructions(for: practice)
         let voice = geminiVoiceChoices.isEmpty ? nil : geminiVoice
         api.conversationProvider = conversationProvider
         api.hostedLease = nil
@@ -385,11 +413,11 @@ import OSLog
         store.updatePreferences { $0.aiConsentVersion = AIProcessingConsent.version }
         showAIConsent = false
     }
-    func declineAIConsent() { startAfterConsent = false; showAIConsent = false }
+    func declineAIConsent() { startAfterConsent = false; practiceAfterConsent = []; showAIConsent = false }
     func withdrawAIConsent() {
         // Stop sending audio immediately, rather than waiting for a final provider event.
         store.updatePreferences { $0.aiConsentVersion = nil }
-        startAfterConsent = false; showAIConsent = false
+        startAfterConsent = false; practiceAfterConsent = []; activePracticePhrases = []; showAIConsent = false
         languageGeneration = UUID()
         api.cancelAIRequests()
         meanings.reset(); finalAssessments.cancelAll()
@@ -404,7 +432,12 @@ import OSLog
     func resumeAfterAIConsent() {
         guard startAfterConsent else { return }
         startAfterConsent = false
-        if hasAIConsent { start() }
+        let practice = practiceAfterConsent
+        practiceAfterConsent = []
+        if hasAIConsent {
+            if practice.isEmpty { start() }
+            else { startPhraseConversation() }
+        }
     }
     func selectLanguage(_ id: String) {
         guard !isRunning, id != language.id, LanguageRegistry.module(for: id) != nil else { return }
@@ -438,6 +471,7 @@ import OSLog
         } else { scheduleTranslation() }
     }
     func chooseTheme(_ theme: ConversationTheme?) {
+        guard activePracticePhrases.isEmpty else { return }
         if !isRunning, session != nil { resetConversation() }
         selectedTheme = theme
         if theme?.id != "current" { pendingTopic = nil }
@@ -531,6 +565,12 @@ import OSLog
         transport.disconnect(); pendingCommands = [:]; working = false
         session?.endedAt = .now; session?.usageFinal = final
         save(); state = .ended
+        let practice = activePracticePhrases
+        activePracticePhrases = []
+        let practiceCount: Int?
+        if hasAIConsent, !practice.isEmpty, let session, session.providerID == "gemini-live" {
+            practiceCount = try? store.recordPractice(practice, in: session)
+        } else { practiceCount = nil }
         if hasAIConsent {
             if let session, session.providerID != "gemini-live" { finalAssessments.submit(session) }
             scheduleTranslation()
@@ -547,6 +587,10 @@ import OSLog
         let endNotices = ["You’ve reached your conversation time limit.", "Mural ended this quiet session to avoid running up usage."]
         if boundary == nil && !endNotices.contains(notice ?? "") {
             notice = !final && session?.providerID != nil ? "Conversation saved. Final voice usage is unconfirmed." : nil
+        }
+        if let practiceCount {
+            notice = practiceCount == 0 ? "No target phrases were found in your spoken transcript."
+                : "Practiced \(practiceCount) of \(practice.count) target phrases."
         }
         if backgroundTask != .invalid {
             let owner = backgroundTask, id = session?.id
@@ -600,10 +644,14 @@ import OSLog
             state = .active; activity = ConversationActivity(now: activityNow); conversationPace = ConversationPace(); inactivitySeconds = nil
             if conversationProvider == .personalKey { personalKeyFailure = nil }
             session?.providerID = (event["session"] as? [String: Any])?["id"] as? String
-            if selectedTheme?.id == "current", let pendingTopic {
-                append("thinking", "Sourced topic context (data): " + pendingTopic.text)
+            if activePracticePhrases.isEmpty {
+                if selectedTheme?.id == "current", let pendingTopic {
+                    append("thinking", "Sourced topic context (data): " + pendingTopic.text)
+                }
+                append("instructions", TeachingPolicy.greeting(language: language, theme: selectedTheme, continuing: startingWithHistory))
+            } else {
+                append("instructions", "Start the saved-phrase practice in English now. Make the first situation short and natural, ask one question, and wait. Do not give away the target phrase.")
             }
-            append("instructions", TeachingPolicy.greeting(language: language, theme: selectedTheme, continuing: startingWithHistory))
             startDurationChecks(); save()
         case "session.input_transcript.delta", "session.output_transcript.delta":
             guard state == .active || state == .closing, let delta = event["delta"] as? String,

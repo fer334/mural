@@ -1230,7 +1230,7 @@ class MuralViewModel(application: Application) : AndroidViewModel(application) {
         finalAssessments.cancelAll(); hostedSessionIDs.forEach(hostedBindings::forgetLearning)
         hostedFinalAssessmentJobs.values.toList().forEach { it.cancel() }; hostedFinalAssessmentJobs.clear(); resetConversation()
         finalAssessmentTickets = emptyList()
-        archive = archive.copy(sessions = mutableListOf(), preferences = archive.preferences.copy(hiddenWords = emptyList())); persist()
+        archive = archive.copy(sessions = mutableListOf(), preferences = archive.preferences.copy(hiddenWords = emptyList()), savedPracticePhrases = null); persist()
     }
     fun exportData(): String = ArchiveCodec.encode(archive)
     fun importData(data: String): Boolean {

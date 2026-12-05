@@ -225,6 +225,7 @@ public struct Archive: Codable, Sendable {
     public static let maximumEncodedBytes = 30_000_000
     private static let maximumSessions = 10_000
     public var schemaVersion = 2
+    public var savedPracticePhrases: [SavedPracticePhrase]?
     public var sessions: [SessionRecord] = []
     public var preferences = Preferences()
     public init() {}
@@ -262,6 +263,14 @@ public struct Archive: Codable, Sendable {
             session.assessments = session.assessments.compactMap { LearningEngine.validate($0, session: session) }
             candidate.sessions.append(session)
         }
+        var saved = candidate.savedPracticePhrases ?? []
+        var cardKeys = Set(saved.map(\.key))
+        var cardIDs = Set(saved.map(\.id))
+        for card in incoming.savedPracticePhrases ?? [] {
+            guard !cardKeys.contains(card.key), !cardIDs.contains(card.id) else { continue }
+            cardKeys.insert(card.key); cardIDs.insert(card.id); saved.append(card)
+        }
+        if !saved.isEmpty { candidate.savedPracticePhrases = saved }
         try candidate.validate()
         guard try candidate.encoded().count <= Self.maximumEncodedBytes else { throw ArchiveError.tooLarge }
         return candidate
@@ -271,6 +280,11 @@ public struct Archive: Codable, Sendable {
         guard Set(sessions.map(\.id)).count == sessions.count,
               sessions.count <= Self.maximumSessions,
               preferences.sessionMinutes >= 1, preferences.sessionMinutes <= 60 else { throw ArchiveError.invalid }
+        let cards = savedPracticePhrases ?? []
+        guard cards.count <= Self.maximumSavedPracticePhrases, cards.allSatisfy(\.isBounded),
+              Set(cards.map(\.id)).count == cards.count, Set(cards.map(\.key)).count == cards.count else {
+            throw ArchiveError.invalid
+        }
         func validDate(_ date: Date) -> Bool { date >= .distantPast && date <= .distantFuture }
         for s in sessions {
             guard LanguageRegistry.module(for: s.languageID) != nil else { throw ArchiveError.unsupportedLanguage }

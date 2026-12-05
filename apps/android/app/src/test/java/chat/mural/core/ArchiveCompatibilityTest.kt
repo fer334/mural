@@ -69,6 +69,16 @@ class ArchiveCompatibilityTest {
         assertThrows(ArchiveError::class.java) { ArchiveCodec.merge(a, incoming) }
         assertEquals(before, ArchiveCodec.encode(a))
     }
+    @Test fun iOSPracticePhrasesSurviveBackupsAndMergeWithoutReplacingLocalCards() {
+        val saved = SavedPracticePhraseBackup(UUID.randomUUID().toString(), "en", "I go home.", "I went home.", "Past tense.", 0.0)
+        val equivalent = saved.copy(id = UUID.randomUUID().toString(), phrase = "I  WENT home.")
+        val local = Archive(savedPracticePhrases = listOf(saved))
+        val other = Archive(savedPracticePhrases = listOf(equivalent))
+        assertEquals(listOf(saved), ArchiveCodec.decode(ArchiveCodec.encode(local)).savedPracticePhrases)
+        assertEquals(listOf(saved), ArchiveCodec.merge(local, other).savedPracticePhrases)
+        assertNull(ArchiveCodec.decode(ArchiveCodec.encode(archive())).savedPracticePhrases)
+    }
+
     @Test fun safeSourcesRequireHttpsHostAndNoCredentials() {
         listOf("https://", "https:///path", "http://example.com", "javascript:alert(1)", "https://user@example.com", "https://example.com/ bad").forEach {
             assertNull(it, SourceLink("source", it).safeUrl())

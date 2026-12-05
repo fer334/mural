@@ -52,6 +52,8 @@ Mural should greet you aloud. Disconnect the cable and confirm a short conversat
 
 After finishing a Gemini conversation, go to **Words → Past conversations**, open the conversation, and tap **View practice review**. This sends a bounded excerpt of your own transcript to Google AI Studio using your saved key, without uploading audio for the review. It adds no requests while you're speaking. The review stays with the local conversation; reopening it does not use the API again. Editing your transcript removes the old review so its corrections don't refer to the wrong text.
 
+Tap **Save for practice** under a review correction. Find it under **Words → Saved practice phrases** and reveal the answer when you are ready. Saving the same phrase again for the same language keeps the existing card. Saved phrases do not change recall bars. They are part of your learning backup and kept separately if you delete the original conversation; remove them from the card or clear all your learning data to delete them.
+
 ## Refresh a free installation
 
 A free Personal Team provisioning profile expires after seven days. Reconnect your phone and run the same project with the same team and bundle identifier. Keep the app installed while refreshing it. [Apple’s account and membership guidance](https://developer.apple.com/support/compare-memberships/)
