@@ -57,3 +57,47 @@ final class ThemeConversationTests: XCTestCase {
         XCTAssertLessThanOrEqual(opening.count, 1000)
     }
 }
+
+final class TeachingStyleTests: XCTestCase {
+    func testDefaultAndPerLanguagePreferencesRoundTrip() throws {
+        let oldBackup = try Archive().encoded()
+        var archive = try Archive.decode(oldBackup)
+        XCTAssertNil(archive.preferences.teachingStyles)
+        XCTAssertEqual(archive.preferences.teachingStyle(for: "en"), .balanced)
+
+        archive.preferences.setTeachingStyle(.intensive, for: "en")
+        archive.preferences.setTeachingStyle(.conversation, for: "es")
+        archive.preferences.setTeachingStyle(.intensive, for: "unknown")
+        let restored = try Archive.decode(archive.encoded()).preferences
+        XCTAssertEqual(restored.teachingStyle(for: "en"), .intensive)
+        XCTAssertEqual(restored.teachingStyle(for: "es"), .conversation)
+        XCTAssertEqual(restored.teachingStyle(for: "fr"), .balanced)
+        XCTAssertNil(restored.teachingStyles?["unknown"])
+
+        archive.preferences.setTeachingStyle(.balanced, for: "en")
+        XCTAssertEqual(archive.preferences.teachingStyle(for: "en"), .balanced)
+        XCTAssertEqual(archive.preferences.teachingStyle(for: "es"), .conversation)
+    }
+
+    func testFeedbackChangesWithoutCompetingCorrectionInstructions() throws {
+        let language = try XCTUnwrap(LanguageRegistry.module(for: "en"))
+        let learner = LearningEngine.project([], languageID: language.id)
+        func voice(_ style: TeachingStyle) -> String {
+            TeachingPolicy.voice(language: language, learner: learner, theme: nil, interests: "",
+                                 meaningLanguage: "English", style: style)
+        }
+        let balanced = voice(.balanced), conversation = voice(.conversation), intensive = voice(.intensive)
+        XCTAssertEqual(balanced, TeachingPolicy.voice(language: language, learner: learner, theme: nil,
+                                                     interests: "", meaningLanguage: "English"))
+        XCTAssertTrue(balanced.contains("Correct at most one error per turn"))
+        XCTAssertTrue(conversation.contains("only when an error genuinely blocks understanding"))
+        XCTAssertTrue(intensive.contains("Invite one short repeat"))
+        XCTAssertFalse(conversation.contains("Correct at most one error per turn"))
+        XCTAssertFalse(intensive.contains("Correct at most one error per turn"))
+        for prompt in [balanced, conversation, intensive] {
+            XCTAssertTrue(prompt.contains("Speak ONLY English"))
+            XCTAssertTrue(prompt.contains("confirming that switch"))
+        }
+        XCTAssertTrue(TeachingPolicy.typedReply(language: language, style: .intensive).contains("Invite one short repeat"))
+    }
+}

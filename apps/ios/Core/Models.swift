@@ -218,7 +218,20 @@ public struct Preferences: Codable, Sendable {
     public var interests = ""
     public var hasOnboarded = false
     public var aiConsentVersion: Int?
+    public private(set) var teachingStyles: [String: TeachingStyle]?
     public init() {}
+
+    public func teachingStyle(for languageID: String) -> TeachingStyle {
+        teachingStyles?[languageID] ?? .balanced
+    }
+
+    public mutating func setTeachingStyle(_ style: TeachingStyle, for languageID: String) {
+        guard LanguageRegistry.module(for: languageID) != nil else { return }
+        var styles = teachingStyles ?? [:]
+        if style == .balanced { styles.removeValue(forKey: languageID) }
+        else { styles[languageID] = style }
+        teachingStyles = styles.isEmpty ? nil : styles
+    }
 }
 
 public struct Archive: Codable, Sendable {
@@ -270,7 +283,10 @@ public struct Archive: Codable, Sendable {
         guard LanguageRegistry.module(for: preferences.learningLanguageID) != nil else { throw ArchiveError.unsupportedLanguage }
         guard Set(sessions.map(\.id)).count == sessions.count,
               sessions.count <= Self.maximumSessions,
-              preferences.sessionMinutes >= 1, preferences.sessionMinutes <= 60 else { throw ArchiveError.invalid }
+              preferences.sessionMinutes >= 1, preferences.sessionMinutes <= 60,
+              preferences.teachingStyles?.keys.allSatisfy({ LanguageRegistry.module(for: $0) != nil }) ?? true else {
+            throw ArchiveError.invalid
+        }
         func validDate(_ date: Date) -> Bool { date >= .distantPast && date <= .distantFuture }
         for s in sessions {
             guard LanguageRegistry.module(for: s.languageID) != nil else { throw ArchiveError.unsupportedLanguage }

@@ -458,10 +458,21 @@ struct SettingsView: View {
                     }.pickerStyle(.menu).disabled(coordinator.isRunning)
                     NavigationLink("Interests") { InterestsSettingsView(coordinator: coordinator) }
                         .disabled(coordinator.isRunning)
-                    Text("Corrections happen gently as you talk.")
+                    Picker("Teaching style", selection: Binding(get: {
+                        store.preferences.teachingStyle(for: coordinator.language.id)
+                    }, set: { value in
+                        let languageID = coordinator.language.id
+                        store.updatePreferences { $0.setTeachingStyle(value, for: languageID) }
+                    })) {
+                        ForEach(TeachingStyle.allCases, id: \.self) { style in Text(style.title).tag(style) }
+                    }
+                    .pickerStyle(.menu).disabled(coordinator.isRunning || coordinator.hasContinuation)
+                    .accessibilityIdentifier("settings-teaching-style")
+                    Text(store.preferences.teachingStyle(for: coordinator.language.id).explanation)
                         .font(.footnote).foregroundStyle(MuralColor.secondary)
                 } header: { Text("Your learning") } footer: {
-                    Text(coordinator.isRunning ? "End this conversation to switch languages. Each language keeps its own words and progress." : "Each language keeps its own words and progress.")
+                    Text(coordinator.isRunning ? "End this conversation to switch languages. Teaching style applies to the next new conversation." :
+                        "Each language keeps its own progress and teaching style. Changes apply to the next new conversation.")
                 }
                 Section {
                     Picker("Session limit", selection: Binding(get: { store.preferences.sessionMinutes }, set: { value in store.updatePreferences { $0.sessionMinutes = value } })) {

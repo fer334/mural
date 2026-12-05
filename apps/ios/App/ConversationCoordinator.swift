@@ -150,6 +150,7 @@ import OSLog
     private var observers: [NSObjectProtocol] = []
     private var activity = ConversationActivity(now: 0)
     private var conversationPace = ConversationPace()
+    private var activeTeachingStyle: TeachingStyle = .balanced
     private(set) var inactivitySeconds: Int?
     private var activityNow: Double { ProcessInfo.processInfo.systemUptime }
     func noteTypingActivity() { if state == .active { activity.typing(now: activityNow); inactivitySeconds = nil } }
@@ -277,7 +278,9 @@ import OSLog
         let continuingOwner = continuationOwner
         let history = ConversationContinuation.history(continuing?.passages.map { ($0.speaker, $0.text) } ?? [])
         startingWithHistory = !history.isEmpty
-        let instructions = TeachingPolicy.voice(language: language, learner: learner, theme: selectedTheme, interests: store.preferences.interests, meaningLanguage: store.preferences.meaningLanguage)
+        activeTeachingStyle = store.preferences.teachingStyle(for: language.id)
+        let instructions = TeachingPolicy.voice(language: language, learner: learner, theme: selectedTheme, interests: store.preferences.interests,
+                                                meaningLanguage: store.preferences.meaningLanguage, style: activeTeachingStyle)
         api.conversationProvider = conversationProvider
         api.hostedLease = nil
         if conversationProvider == .personalKey { api.beginVoiceCredential() }
@@ -1051,7 +1054,7 @@ import OSLog
         working = true
         defer { if session?.id == sessionID { working = false } }
         do {
-            let result = try await typedReplyResponse(instructions: TeachingPolicy.typedReply(language: language), input: TeachingPolicy.context(draft))
+            let result = try await typedReplyResponse(instructions: TeachingPolicy.typedReply(language: language, style: activeTeachingStyle), input: TeachingPolicy.context(draft))
             guard session?.id == sessionID, state == .active else {
                 typedReplyError = "This conversation has ended. Your reply has not been sent."
                 return false
