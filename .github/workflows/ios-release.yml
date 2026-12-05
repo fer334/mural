@@ -7,6 +7,7 @@ on:
       - gemini-pr-129
     paths:
       - .github/workflows/ios-release.yml
+      - 'apps/ios/**'
     tags:
       - 'ios-v*'
   workflow_dispatch:
