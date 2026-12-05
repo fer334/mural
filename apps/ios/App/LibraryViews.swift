@@ -600,6 +600,10 @@ struct SettingsView: View {
                         }.pickerStyle(.menu).disabled(coordinator.isRunning)
                             .accessibilityIdentifier("settings-gemini-voice")
                         geminiVoicePreviewControls
+                        NavigationLink("Local transcript review") {
+                            ParakeetLocalReviewView(coordinator: coordinator)
+                        }
+                        .accessibilityIdentifier("parakeet-local-review-settings")
                     }
                 } header: { Text("Conversation") } footer: {
                     Text("Ends one conversation after the selected time. Your available Mural minutes are separate.")

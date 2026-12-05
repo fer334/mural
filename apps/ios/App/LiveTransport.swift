@@ -14,6 +14,7 @@ struct HostedConnectRequest {
 
 @MainActor final class LiveTransport: NSObject {
     var onEvent: (([String: Any]) -> Void)?
+    var onLocalMicrophonePCM: ((Data) -> Void)?
     var onLevels: ((Double, Double) -> Void)?
     var onFailure: ((String) -> Void)?
     var onMeaningText: ((String) -> Void)?
@@ -39,6 +40,7 @@ struct HostedConnectRequest {
             self.onEvent?(event)
         }
         transport.onLevels = { [weak self] input, output in self?.onLevels?(input, output) }
+        transport.onLocalMicrophonePCM = { [weak self] bytes in self?.onLocalMicrophonePCM?(bytes) }
         transport.onMeaningText = { [weak self] text in self?.onMeaningText?(text) }
         transport.onMeaningState = { [weak self] loading, error in self?.onMeaningState?(loading, error) }
         transport.onFailure = { [weak self] message in

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import MuralCore
 
 struct RootView: View {
@@ -70,6 +71,12 @@ struct RootView: View {
             }
             #endif
             onboarding = !coordinator.store.preferences.hasOnboarded && !arguments.contains("--preview") && !AudioVerification.requested
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            coordinator.discardLocalReview()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification)) { _ in
+            coordinator.discardLocalReview()
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { coordinator.background(); HostedCloseRecovery.shared.pause() }

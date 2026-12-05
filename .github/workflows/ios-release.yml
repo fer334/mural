@@ -12,6 +12,8 @@ on:
       - practice-phrases-ios
       - mural-test/practice-conversation-ios
       - mural-test/practice-merge-ios
+      - mural-test/parakeet-refinement-ios
+      - mural-test/parakeet-merge-ios
     paths:
       - .github/workflows/ios-release.yml
       - 'apps/ios/**'
@@ -64,6 +66,11 @@ jobs:
           app="$RUNNER_TEMP/mural-ios/Build/Products/Release-iphoneos/Mural.app"
           test -f "$app/Info.plist"
           test -x "$app/Mural"
+          if [[ "$GITHUB_REF_NAME" == mural-test/parakeet-refinement-ios || "$GITHUB_REF_NAME" == mural-test/parakeet-merge-ios ]]; then
+            if find "$app" -type d -name '*.mlmodelc' | grep -q .; then
+              echo "::error::Parakeet model weights must not ship in the IPA"; exit 1
+            fi
+          fi
           xcrun lipo "$app/Mural" -verify_arch arm64
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$app/Info.plist")" = iPhoneOS
           min_os="$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$app/Info.plist")"
