@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
@@ -417,6 +418,8 @@ struct EditableTranscriptView: View {
 struct SettingsView: View {
     let coordinator: ConversationCoordinator
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var voicePreview = GeminiVoicePreview()
     @State private var account = ManagedAccountStore()
     @State private var hasKey = Self.initialHasKey()
     @State private var showingKey = false
@@ -426,6 +429,10 @@ struct SettingsView: View {
     @State private var showingAccount = false
     @State private var showingAIProcessing = false
     private var store: LearningStore { coordinator.store }
+    private var canPreviewGeminiVoice: Bool {
+        hasKey && coordinator.hasAIConsent && !coordinator.isRunning && !coordinator.geminiVoiceChoices.isEmpty &&
+            scenePhase == .active && !showingKey && !showingHostedSwitch && !showingAccount && !showingAIProcessing
+    }
 
     var body: some View {
         NavigationStack {
@@ -469,14 +476,13 @@ struct SettingsView: View {
                     }.pickerStyle(.menu).disabled(coordinator.isRunning)
                     if !coordinator.geminiVoiceChoices.isEmpty {
                         Picker("Gemini voice", selection: Binding(get: { coordinator.geminiVoice ?? .kore },
-                            set: { coordinator.selectGeminiVoice($0) })) {
+                            set: { voicePreview.stop(); coordinator.selectGeminiVoice($0) })) {
                             ForEach(coordinator.geminiVoiceChoices, id: \.self) { voice in
                                 Text(voice.rawValue).tag(voice)
                             }
                         }.pickerStyle(.menu).disabled(coordinator.isRunning)
                             .accessibilityIdentifier("settings-gemini-voice")
-                        Text("Voice changes apply to your next Gemini Live call.")
-                            .font(.footnote).foregroundStyle(MuralColor.secondary)
+                        geminiVoicePreviewControls
                     }
                 } header: { Text("Conversation") } footer: {
                     Text("Ends one conversation after the selected time. Your available Mural minutes are separate.")
@@ -573,8 +579,51 @@ struct SettingsView: View {
             Button("Use my key") { coordinator.selectConversationProvider(.personalKey) }
             Button("Cancel", role: .cancel) {}
         } message: { Text("\(coordinator.aiProvider.title) bills your account for usage. Mural minutes stay available if you switch back later.") }
+        .onChange(of: canPreviewGeminiVoice) { _, permitted in
+            if !permitted { voicePreview.stop() }
+        }
+        .onChange(of: coordinator.geminiVoice) { _, _ in voicePreview.stop() }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in
+            voicePreview.stop()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { notification in
+            if notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
+                voicePreview.stop()
+            }
+        }
+        .onDisappear { voicePreview.stop() }
         .task { account.refresh() }
     }
+    @ViewBuilder private var geminiVoicePreviewControls: some View {
+        Button {
+            if voicePreview.loading || voicePreview.playing {
+                voicePreview.stop()
+            } else if canPreviewGeminiVoice, let voice = coordinator.geminiVoice,
+                      let key = CredentialStore.read(.googleAIStudio) {
+                voicePreview.play(voice: voice, model: coordinator.aiProvider.liveModel, key: key) {
+                    canPreviewGeminiVoice && coordinator.geminiVoice == voice &&
+                        CredentialStore.hasKey(for: .googleAIStudio)
+                }
+            }
+        } label: {
+            if voicePreview.loading {
+                Label("Cancel voice sample", systemImage: "xmark.circle")
+            } else if voicePreview.playing {
+                Label("Stop voice sample", systemImage: "stop.fill")
+            } else {
+                Label("Play voice sample", systemImage: "play.fill")
+            }
+        }
+        .disabled(!canPreviewGeminiVoice)
+        .accessibilityIdentifier("settings-gemini-voice-preview")
+        .onDisappear { voicePreview.stop() }
+        if let message = voicePreview.message {
+            Text(message).font(.footnote).foregroundStyle(MuralColor.secondary)
+        }
+        Text("A sample sends a fixed phrase to Google with your key and may count toward API usage. It never uses your microphone. Voice changes apply to your next call.")
+            .font(.footnote).foregroundStyle(MuralColor.secondary)
+    }
+
     private func chooseProvider(_ provider: ConversationProvider) {
         guard !coordinator.isRunning, provider != coordinator.conversationProvider else { return }
         if provider == .hosted { showingHostedSwitch = true }
