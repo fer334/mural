@@ -622,6 +622,20 @@ private struct PracticeProfileSettingsView: View {
             } footer: {
                 Text("Your profile stays on this iPhone and is separate for each language. If you turn on sharing and save, Mural sends the interests, goal and self-selected level you enter to the voice provider when you start a call. Do not enter sensitive details. Your level is not a certification.")
             }
+            if coordinator.supportsPracticeLevelReview {
+                Section {
+                    NavigationLink("Get a practice level suggestion") {
+                        PracticeLevelReviewView(coordinator: coordinator) { level in
+                            var saved = coordinator.store.practiceProfile
+                            saved.level = level
+                            coordinator.store.savePracticeProfile(saved)
+                            draft.level = level
+                        }
+                    }
+                } footer: {
+                    Text("Optional. Uses spoken English excerpts from at least three Gemini calls. A suggestion never changes your profile unless you choose to apply it.")
+                }
+            }
             if !coordinator.store.preferences.interests.isEmpty, draft.interests.isEmpty {
                 Button("Copy interests from previous settings") { draft.interests = coordinator.store.preferences.interests }
             }
@@ -636,6 +650,84 @@ private struct PracticeProfileSettingsView: View {
                     draft = PracticeProfile()
                 }
             }
+    }
+}
+
+private struct PracticeLevelReviewView: View {
+    let coordinator: ConversationCoordinator
+    let applyLevel: (PracticeLevel) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var input: PracticeLevelReviewInput?
+    @State private var suggestion: PracticeLevelSuggestion?
+    @State private var message: String?
+    @State private var requesting = false
+
+    var body: some View {
+        Form {
+            if let input, input.hasEnoughEvidence {
+                Section {
+                    DisclosureGroup("Preview the excerpts sent to Gemini") {
+                        ForEach(input.samples) { sample in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Conversation \(sample.id)").font(.caption.bold())
+                                ForEach(Array(sample.excerpts.enumerated()), id: \.offset) { row in
+                                    Text(verbatim: row.element).font(.footnote)
+                                }
+                            }.padding(.vertical, 4)
+                        }
+                    }
+                    Button("Send excerpts and request suggestion") {
+                        message = nil; suggestion = nil; requesting = true
+                    }
+                    .disabled(requesting || !coordinator.hasAIConsent || !coordinator.supportsPracticeLevelReview)
+                    .accessibilityIdentifier("request-practice-level")
+                    if requesting { ProgressView("Reviewing excerpts…") }
+                } footer: {
+                    Text(coordinator.hasAIConsent
+                         ? "Nothing is sent until you request it. Gemini receives only the excerpts above, with no audio. The result suggests difficulty, not certified proficiency."
+                         : "Turn on AI processing before requesting a suggestion.")
+                }
+            } else {
+                Text("Not enough varied spoken English yet. Save at least three Gemini conversations with several substantial replies, then check again.")
+            }
+            if let message { Text(message) }
+            if let suggestion {
+                Section {
+                    Text("Suggested practice level: \(suggestion.level.rawValue)").font(.headline)
+                    Text(verbatim: suggestion.reason)
+                    ForEach(suggestion.evidence) { example in
+                        Text(verbatim: example.quote).font(.footnote)
+                    }
+                    Button("Use \(suggestion.level.rawValue) in my profile") {
+                        guard let input, coordinator.hasAIConsent, coordinator.supportsPracticeLevelReview,
+                              PracticeLevelReviewInput(sessions: coordinator.store.learningSessions) == input else {
+                            self.suggestion = nil
+                            self.message = PracticeLevelSuggestion.ReviewError.changed.localizedDescription
+                            return
+                        }
+                        applyLevel(suggestion.level); dismiss()
+                    }.accessibilityIdentifier("apply-practice-level")
+                } footer: {
+                    Text("This updates your level only. It does not turn on profile sharing.")
+                }
+            }
+        }.navigationTitle("Practice level suggestion").navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                if input == nil { input = PracticeLevelReviewInput(sessions: coordinator.store.learningSessions) }
+            }
+            .task(id: requesting) {
+                guard requesting, let input else { return }
+                defer { if !Task.isCancelled { requesting = false } }
+                do {
+                    suggestion = try await coordinator.generatePracticeLevelSuggestion(input: input)
+                    if suggestion == nil { message = "These excerpts don’t support a reliable suggestion yet. Your level wasn’t changed." }
+                } catch is CancellationError {
+                    return
+                } catch {
+                    if !Task.isCancelled { message = "Mural couldn’t verify a suggestion. Your level wasn’t changed. Try again later." }
+                }
+            }
+            .onDisappear { requesting = false }
     }
 }
 
