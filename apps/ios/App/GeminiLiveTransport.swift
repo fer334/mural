@@ -20,6 +20,7 @@ import OSLog
     }
 
     var onEvent: (([String: Any]) -> Void)?
+    var onLocalMicrophonePCM: ((Data) -> Void)?
     var onLevels: ((Double, Double) -> Void)?
     var onFailure: ((String) -> Void)?
     var onMeaningText: ((String) -> Void)?
@@ -289,9 +290,10 @@ import OSLog
               microphoneResumeTime.map({ playbackClock.now >= $0 }) ?? true else { return }
         inputLevel = min(1, Self.rms(data) * 7)
         onLevels?(inputLevel, 0)
-        _ = sendJSONImmediately(["realtimeInput": ["audio": [
+        let enqueued = sendJSONImmediately(["realtimeInput": ["audio": [
             "mimeType": "audio/pcm;rate=16000", "data": data.base64EncodedString()
         ]]])
+        if enqueued { onLocalMicrophonePCM?(data) }
     }
 
     private func sendHistory(_ history: [[String: Any]], socket: URLSessionWebSocketTask, generation: Int) {

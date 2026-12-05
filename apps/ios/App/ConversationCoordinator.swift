@@ -8,6 +8,14 @@ import OSLog
 
 @MainActor @Observable final class ConversationCoordinator {
     let store: LearningStore
+    let localReview = ParakeetLocalReview()
+    var supportsLocalReview: Bool { conversationProvider == .personalKey && aiProvider == .googleAIStudio }
+    var canArmLocalReview: Bool { supportsLocalReview && hasAIConsent && !isRunning }
+
+    func discardLocalReview() {
+        transport.onLocalMicrophonePCM = nil
+        localReview.discard()
+    }
     private(set) var state: ConnectionState = .idle
     private(set) var session: SessionRecord?
     var selectedTheme: ConversationTheme?
@@ -280,6 +288,10 @@ import OSLog
         var record = SessionRecord(languageID: language.id, themeID: selectedTheme?.id, title: selectedTheme?.title)
         if let pendingTopic { record.topics = [pendingTopic] }
         session = record; store.save(record)
+        transport.onLocalMicrophonePCM = nil
+        if localReview.begin(eligible: supportsLocalReview) {
+            transport.onLocalMicrophonePCM = { [weak self] bytes in self?.localReview.append(bytes) }
+        }
         let generation = record.id
         let learner = store.learner
         let continuing = continuationSession
@@ -338,6 +350,7 @@ import OSLog
     }
     func selectConversationProvider(_ provider: ConversationProvider) {
         guard !isRunning else { return }
+        discardLocalReview()
         clearContinuation()
         conversationProvider = provider
         UserDefaults.standard.set(provider.rawValue, forKey: "mural.conversation-provider")
@@ -387,6 +400,7 @@ import OSLog
     }
     func declineAIConsent() { startAfterConsent = false; showAIConsent = false }
     func withdrawAIConsent() {
+        discardLocalReview()
         // Stop sending audio immediately, rather than waiting for a final provider event.
         store.updatePreferences { $0.aiConsentVersion = nil }
         startAfterConsent = false; showAIConsent = false
@@ -408,6 +422,7 @@ import OSLog
     }
     func selectLanguage(_ id: String) {
         guard !isRunning, id != language.id, LanguageRegistry.module(for: id) != nil else { return }
+        discardLocalReview()
         clearContinuation()
         cancelReset(); languageGeneration = UUID()
         connectionTask?.cancel(); closeTask?.cancel(); durationTask?.cancel()
@@ -455,6 +470,7 @@ import OSLog
     }
     func deleteLearningData() {
         guard !isRunning else { return }
+        discardLocalReview()
         meanings.reset(); assessmentTask?.cancel(); saveTask?.cancel(); saveTask = nil
         resetConversation()
         store.deleteAll()
@@ -497,6 +513,7 @@ import OSLog
         }
     }
     func background() {
+        discardLocalReview()
         guard isRunning else { return }
         // A live audio session owns its microphone until deliberately ended, interrupted,
         // or closed by the existing silence/duration policy. Locking is not inactivity.
@@ -528,6 +545,15 @@ import OSLog
             endReason: session?.endReason, deadlineReached: api.hostedLease.map { Date() >= $0.deadline } ?? false)
         let boundary = reachedBoundary ? freeBoundaryOwner : nil
         if reachedBoundary { session?.endReason = "Time limit" }
+        transport.onLocalMicrophonePCM = nil
+        if localReview.capturing {
+            if let session, session.providerID == "gemini-live", UIApplication.shared.applicationState == .active,
+               session.endReason != "Connection failed" {
+                let excerpt = session.passages.lazy.filter { $0.speaker == .user }
+                    .prefix(8).map { String($0.text.prefix(250)) }.joined(separator: "\n")
+                localReview.finish(original: excerpt)
+            } else { discardLocalReview() }
+        }
         transport.disconnect(); pendingCommands = [:]; working = false
         session?.endedAt = .now; session?.usageFinal = final
         save(); state = .ended

@@ -9,6 +9,7 @@ on:
       - mural-test/voice-picker-ios
       - mural-test/voice-preview-ios
       - mural-test/voice-preview-cache-ios
+      - mural-test/parakeet-refinement-ios
     paths:
       - .github/workflows/ios-release.yml
       - 'apps/ios/**'
@@ -34,7 +35,7 @@ jobs:
           persist-credentials: false
 
       - name: Test iOS learning and review logic
-        if: github.ref == 'refs/heads/practice-report-ios' || github.ref == 'refs/heads/mural-test/voice-picker-ios' || github.ref == 'refs/heads/mural-test/voice-preview-ios' || github.ref == 'refs/heads/mural-test/voice-preview-cache-ios'
+        if: github.ref == 'refs/heads/practice-report-ios' || github.ref == 'refs/heads/mural-test/voice-picker-ios' || github.ref == 'refs/heads/mural-test/voice-preview-ios' || github.ref == 'refs/heads/mural-test/voice-preview-cache-ios' || github.ref == 'refs/heads/mural-test/parakeet-refinement-ios'
         run: swift test --package-path apps/ios
 
       - name: Build Mural for physical iPhones
@@ -61,6 +62,11 @@ jobs:
           app="$RUNNER_TEMP/mural-ios/Build/Products/Release-iphoneos/Mural.app"
           test -f "$app/Info.plist"
           test -x "$app/Mural"
+          if [[ "$GITHUB_REF_NAME" == mural-test/parakeet-refinement-ios ]]; then
+            if find "$app" -type d -name '*.mlmodelc' | grep -q .; then
+              echo "::error::Parakeet model weights must not ship in the IPA"; exit 1
+            fi
+          fi
           xcrun lipo "$app/Mural" -verify_arch arm64
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$app/Info.plist")" = iPhoneOS
           min_os="$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$app/Info.plist")"
