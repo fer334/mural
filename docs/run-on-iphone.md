@@ -5,7 +5,7 @@ Use this guide to install a personal build from source. After installation, the 
 ## Before you start
 
 - A Mac with Xcode 26 or later, downloaded from Apple.
-- An iPhone running iOS 26.1 or later and a USB cable for initial setup.
+- An iPhone running iOS 18 or later and a USB cable for initial setup.
 - An Apple Account added to **Xcode → Settings → Accounts**.
 - Either an OpenAI project with API billing enabled, or a Google AI Studio API key. Mural uses `gpt-6-luna`/`gpt-live-1` for OpenAI and `gemma-4-31b-it`/`gemini-3.8-live` for Google AI Studio.
 

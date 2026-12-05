@@ -11,7 +11,7 @@
 
 Mural is a native iPhone and Android app for learning through conversation. Speak to a warm, animated orb, follow the meaning when you need it, and practise words again in later conversations. Mural adjusts the challenge from the evidence in your replies.
 
-Built with SwiftUI and Liquid Glass on iPhone, and Jetpack Compose on Android. Learning records stay on your device. This version connects directly to OpenAI or Google AI Studio using your own API key. It needs an internet connection, but no Mural account or running Mac.
+Built with SwiftUI on iPhone (with Liquid Glass on iOS 26 and newer), and Jetpack Compose on Android. Learning records stay on your device. This version connects directly to OpenAI or Google AI Studio using your own API key. It needs an internet connection, but no Mural account or running Mac.
 
 ## Android
 
@@ -26,7 +26,7 @@ cd apps/android
 
 ## Get started
 
-You need a Mac with Xcode 26 or later, an iPhone running iOS 26.1 or later, an Apple Account, and either an OpenAI API project with billing or a Google AI Studio API key. A ChatGPT subscription does not provide API credit.
+You need a Mac with Xcode 26 or later, an iPhone running iOS 18 or later, an Apple Account, and either an OpenAI API project with billing or a Google AI Studio API key. A ChatGPT subscription does not provide API credit.
 
 ### Install with a local AI agent
 

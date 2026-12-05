@@ -54,6 +54,12 @@ jobs:
           test -x "$app/Mural"
           xcrun lipo "$app/Mural" -verify_arch arm64
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$app/Info.plist")" = iPhoneOS
+          min_os="$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$app/Info.plist")"
+          echo "IPA minimum iOS version: $min_os"
+          case "$min_os" in
+            18.0|18.0.0) ;;
+            *) echo "::error::Expected an iOS 18.0 deployment target, got $min_os"; exit 1 ;;
+          esac
           stage="$(mktemp -d "$RUNNER_TEMP/mural-payload.XXXXXX")"
           mkdir -p "$stage/Payload"
           ditto "$app" "$stage/Payload/Mural.app"
@@ -84,6 +90,6 @@ jobs:
           else
             gh release create "$tag" "$ipa" "${verify_tag[@]}" \
               --title "Mural iOS · $tag" --prerelease \
-              --notes 'Unsigned arm64 IPA for physical iPhones running iOS 26.1 or later. Re-sign it with a valid Apple certificate and provisioning profile, or use a sideloading tool that signs it for your device. This is not a TestFlight or App Store build.'
+              --notes 'Unsigned arm64 IPA for physical iPhones running iOS 18.0 or later. Re-sign it with a valid Apple certificate and provisioning profile, or use a sideloading tool that signs it for your device. This is not a TestFlight or App Store build.'
           fi
           gh release view "$tag" --json url,assets

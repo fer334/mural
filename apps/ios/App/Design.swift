@@ -25,8 +25,17 @@ struct SoftGlass: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     var tint: Color = .white.opacity(0.45)
     func body(content: Content) -> some View {
-        if reduceTransparency { content.background(.white, in: Capsule()) }
-        else { content.glassEffect(.regular.tint(tint).interactive(), in: .capsule) }
+        if reduceTransparency {
+            content.background(.white, in: Capsule())
+        } else if #available(iOS 26.0, *) {
+            content.glassEffect(.regular.tint(tint).interactive(), in: .capsule)
+        } else {
+            content.background {
+                Capsule().fill(.regularMaterial).overlay {
+                    Capsule().fill(tint)
+                }
+            }
+        }
     }
 }
 
