@@ -116,3 +116,25 @@ public struct PracticeReviewInput: Codable, Equatable, Sendable {
             && turns.reduce(0) { $0 + $1.text.split(whereSeparator: \.isWhitespace).count } >= 5
     }
 }
+
+
+// Selecting a review does not request or generate one.
+public enum PracticeReviewEntryPoints {
+    public static func canOpen(_ session: SessionRecord) -> Bool {
+        session.endedAt != nil && session.providerID == "gemini-live"
+            && (session.practiceReview != nil || PracticeReviewInput(session: session).hasEnoughEvidence)
+    }
+
+    public static func latestEligible(
+        in sessions: [SessionRecord], languageID: String, matching permits: (SessionRecord) -> Bool = { _ in true }
+    ) -> SessionRecord? {
+        sessions.filter { $0.languageID == languageID && $0.endedAt != nil && $0.providerID == "gemini-live" }
+            .sorted {
+                let left = $0.endedAt ?? $0.startedAt
+                let right = $1.endedAt ?? $1.startedAt
+                if left != right { return left > right }
+                return $0.id.uuidString < $1.id.uuidString
+            }
+            .first { permits($0) && canOpen($0) }
+    }
+}

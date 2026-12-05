@@ -100,6 +100,7 @@ struct WordsView: View {
     @State private var selectedPhrase: SavedPracticePhrase?
     @State private var sessions = false
     @State private var flashcards: FlashcardSession?
+    @State private var reviewSession: SessionRecord?
     private var learner: LearnerState { coordinator.store.learner }
     private var practicePhrases: [SavedPracticePhrase] {
         coordinator.store.practicePhrases.filter {
@@ -127,19 +128,10 @@ struct WordsView: View {
                     }
                     Text("Familiar words, ready for another conversation.").font(.subheadline).foregroundStyle(MuralColor.secondary)
                 }
+                practicePhrasesCard
                 if !practicePhrases.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Saved practice phrases").font(.headline).accessibilityAddTraits(.isHeader)
-                        if coordinator.supportsPhraseConversation {
-                            Button("Practice these phrases", systemImage: "waveform") { confirmPractice = true }
-                                .buttonStyle(PracticeActionButtonStyle())
-                                .disabled(!coordinator.canStartPhraseConversation)
-                                .accessibilityIdentifier("practice-phrases-in-conversation")
-                            if coordinator.store.practicePhrases.count < 2 {
-                                Text("Save at least two phrases to practice them in a call.")
-                                    .font(.footnote).foregroundStyle(MuralColor.secondary)
-                            }
-                        }
                         ForEach(practicePhrases) { phrase in
                             Button {
                                 selectedPhrase = phrase
@@ -204,8 +196,55 @@ struct WordsView: View {
             }
             .sheet(item: $selected) { word in WordDetailView(word: word, store: coordinator.store) }
             .sheet(item: $selectedPhrase) { phrase in PracticePhraseCard(phrase: phrase, store: coordinator.store) }
+            .sheet(item: $reviewSession) { session in EditableTranscriptView(sessionID: session.id, coordinator: coordinator) }
             .sheet(isPresented: $sessions) { SessionHistoryView(coordinator: coordinator) }
             .sheet(item: $flashcards) { session in FlashcardsView(deck: session.deck) }
+    }
+
+    private var practicePhrasesCard: some View {
+        let count = coordinator.store.practicePhrases.count
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Practice phrases").font(.headline).accessibilityAddTraits(.isHeader)
+            if coordinator.isRunning {
+                Text("Finish your conversation to review or practice phrases.")
+                    .font(.subheadline).foregroundStyle(MuralColor.ink)
+            } else if count < 2 {
+                Text(count == 0 ? "Save corrections from a conversation review to practice them again."
+                     : "1 of 2 phrases saved. Save one more to practice them in a conversation.")
+                    .font(.subheadline).foregroundStyle(MuralColor.ink)
+                    .accessibilityIdentifier("practice-phrases-progress")
+                if coordinator.latestPracticeReviewToSavePhrase != nil {
+                    Button(count == 0 ? "Open latest practice review" : "Find another phrase",
+                           systemImage: "text.bubble") {
+                        reviewSession = coordinator.latestPracticeReviewToSavePhrase
+                    }
+                    .buttonStyle(PracticeActionButtonStyle())
+                    .accessibilityIdentifier("words-open-latest-review")
+                } else {
+                    Text(count == 0 ? "Finish a Gemini conversation with a few sentences in this language to open a practice review here."
+                         : "Finish another Gemini conversation in this language to find a new phrase.")
+                        .font(.footnote).foregroundStyle(MuralColor.ink)
+                }
+            } else if coordinator.canStartPhraseConversation {
+                Button("Practice these phrases", systemImage: "waveform") { confirmPractice = true }
+                    .buttonStyle(PracticeActionButtonStyle())
+                    .accessibilityIdentifier("practice-phrases-in-conversation")
+            } else if !coordinator.supportsPhraseConversation {
+                Text("Live phrase practice is available in English with Gemini and your own Google AI Studio key.")
+                    .font(.subheadline).foregroundStyle(MuralColor.ink)
+            } else if coordinator.hasContinuation {
+                Text("Finish or dismiss the previous conversation before starting a practice call.")
+                    .font(.subheadline).foregroundStyle(MuralColor.ink)
+            } else {
+                Text("Save two phrases with words to start a practice call.")
+                    .font(.subheadline).foregroundStyle(MuralColor.ink)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(MuralColor.butter, in: RoundedRectangle(cornerRadius: 16))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("practice-phrases-card")
     }
 }
 
@@ -525,6 +564,7 @@ private struct PracticeActionButtonStyle: ButtonStyle {
             .foregroundStyle(Color.white)
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
+            .frame(minHeight: 44)
             .background(
                 MuralColor.ink.opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.74),
                 in: RoundedRectangle(cornerRadius: 8)

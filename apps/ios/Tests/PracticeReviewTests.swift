@@ -54,6 +54,38 @@ final class PracticeReviewTests: XCTestCase {
         XCTAssertNil(archive.sessions.first?.practiceReview)
     }
 
+    func testShortcutSelectsLatestEligibleCompletedConversationInCurrentLanguage() {
+        var earlier = conversation()
+        earlier.providerID = "gemini-live"
+        earlier.endedAt = Date(timeIntervalSince1970: 10)
+        var latest = conversation()
+        latest.providerID = "gemini-live"
+        latest.endedAt = Date(timeIntervalSince1970: 20)
+        var tooShort = SessionRecord(languageID: "en")
+        tooShort.providerID = "gemini-live"
+        tooShort.endedAt = Date(timeIntervalSince1970: 30)
+        var ongoing = conversation()
+        ongoing.providerID = "gemini-live"
+        ongoing.endedAt = nil
+        var otherProvider = conversation()
+        otherProvider.providerID = "other-provider"
+        var otherLanguage = SessionRecord(languageID: "es")
+        otherLanguage.providerID = "gemini-live"
+        otherLanguage.fragments = [
+            Fragment(id: "l2", speaker: .user, text: "Ayer fui al mercado de mi barrio.", startMS: 0, endMS: 100)
+        ]
+        otherLanguage.endedAt = Date(timeIntervalSince1970: 40)
+        let archive = [earlier, tooShort, otherProvider, latest, ongoing, otherLanguage]
+
+        XCTAssertEqual(PracticeReviewEntryPoints.latestEligible(in: archive, languageID: "en")?.id, latest.id)
+        XCTAssertEqual(PracticeReviewEntryPoints.latestEligible(in: archive, languageID: "es")?.id, otherLanguage.id)
+        XCTAssertFalse(PracticeReviewEntryPoints.canOpen(ongoing))
+        XCTAssertFalse(PracticeReviewEntryPoints.canOpen(otherProvider))
+        XCTAssertFalse(PracticeReviewEntryPoints.canOpen(tooShort))
+        let next = PracticeReviewEntryPoints.latestEligible(in: archive, languageID: "en") { $0.id != latest.id }
+        XCTAssertEqual(next?.id, earlier.id)
+    }
+
     func testMalformedResponseIsRejected() {
         XCTAssertThrowsError(try PracticeReview.decode(Data("not JSON".utf8), input: PracticeReviewInput(session: conversation())))
     }

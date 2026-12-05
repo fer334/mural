@@ -130,6 +130,7 @@ struct TalkView: View {
     @State private var conversationChoice = false
     @State private var openAccountAfterContinuation = false
     @State private var transcript: SessionRecord?
+    @State private var reviewSession: SessionRecord?
     @State private var lookup: WordLookup?
     init(coordinator: ConversationCoordinator) {
         self.coordinator = coordinator
@@ -191,6 +192,9 @@ struct TalkView: View {
         .sheet(item: $transcript) { session in
             TranscriptView(session: session, meaningLanguage: coordinator.store.preferences.meaningLanguage)
         }
+        .sheet(item: $reviewSession) { session in
+            EditableTranscriptView(sessionID: session.id, coordinator: coordinator)
+        }
         .sheet(item: $lookup) { item in LookupView(item: item, coordinator: coordinator) }
     }
     private func talkContent(scrollPage: Bool, compact: Bool) -> some View {
@@ -225,9 +229,22 @@ struct TalkView: View {
                     if coordinator.state == .active {
                         Button("Type instead", systemImage: "keyboard") { typing = true }
                         Button("A little help", systemImage: "sparkles") { coordinator.help() }
+                    } else if let session = coordinator.talkPracticeReviewSession {
+                        Button {
+                            reviewSession = coordinator.talkPracticeReviewSession
+                        } label: {
+                            Label(
+                                coordinator.session?.id == session.id ? "Review this conversation" : "Review your last conversation",
+                                systemImage: "text.bubble"
+                            )
+                            .frame(minHeight: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(MuralColor.ink)
+                        .accessibilityIdentifier("talk-review-conversation")
                     }
                 }.font(.caption)
-            }.frame(minHeight: compact ? 28 : 42).accessibilityHidden(coordinator.state != .active && coordinator.session == nil)
+            }.frame(minHeight: compact ? 28 : 42)
         }.padding(.horizontal, 30).frame(maxWidth: .infinity)
             .animation(reduceMotion ? nil : .smooth(duration: 0.5), value: hasLongPassage)
     }

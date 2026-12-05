@@ -261,6 +261,30 @@ import OSLog
         case .failed: "Let’s try again"
         }
     }
+    var latestPracticeReviewSession: SessionRecord? {
+        guard !isRunning else { return nil }
+        return PracticeReviewEntryPoints.latestEligible(in: store.archive.sessions, languageID: language.id)
+    }
+    var latestPracticeReviewToSavePhrase: SessionRecord? {
+        guard !isRunning else { return nil }
+        let archive = store.archive
+        return PracticeReviewEntryPoints.latestEligible(in: archive.sessions, languageID: language.id) { session in
+            guard let review = session.practiceReview else { return true }
+            return review.corrections.contains {
+                !archive.hasSavedPracticePhrase($0.replacement, languageID: session.languageID)
+            }
+        }
+    }
+    var talkPracticeReviewSession: SessionRecord? {
+        guard !isRunning, !hasContinuation else { return nil }
+        if state == .ended, let id = session?.id,
+           let completed = store.archive.sessions.first(where: { $0.id == id }),
+           PracticeReviewEntryPoints.canOpen(completed) {
+            return completed
+        }
+        return state == .idle ? latestPracticeReviewSession : nil
+    }
+
     var supportsPhraseConversation: Bool {
         language.id == "en" && conversationProvider == .personalKey && api.provider == .googleAIStudio
     }

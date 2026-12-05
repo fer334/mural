@@ -12,6 +12,7 @@ on:
       - practice-phrases-ios
       - mural-test/practice-conversation-ios
       - mural-test/practice-merge-ios
+      - mural-test/practice-discovery-ios
     paths:
       - .github/workflows/ios-release.yml
       - 'apps/ios/**'
