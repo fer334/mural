@@ -3,7 +3,7 @@ import Foundation
 import MuralCore
 import Observation
 
-/// Settings-only preview. This never accesses the conversation transport, microphone or audio session configuration.
+/// Settings-only playback. It never uses the conversation transport or microphone.
 @MainActor @Observable
 final class GeminiVoicePreview {
     private(set) var loading = false
@@ -17,6 +17,9 @@ final class GeminiVoicePreview {
     @ObservationIgnored private var deadline: Task<Void, Never>?
     @ObservationIgnored private var playbackEnd: Task<Void, Never>?
     @ObservationIgnored private var player: AVAudioPlayer?
+    @ObservationIgnored private var audioBeforeSample: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
+
+    private enum PlaybackFailure: Error { case unavailable }
 
     func play(voice: GeminiLiveVoice, model: String, key: String, permitted: @escaping () -> Bool) {
         guard !loading, !playing, permitted() else { return }
@@ -49,8 +52,7 @@ final class GeminiVoicePreview {
                 guard let self, generation == id, !Task.isCancelled else { return }
                 guard permitted() else { stop(); return }
                 finishDownload()
-                let player = try AVAudioPlayer(data: wave)
-                guard player.play() else { throw GeminiLiveVoicePreview.Failure.unavailable }
+                let player = try startPlayback(wave)
                 self.player = player
                 playing = true
                 playbackEnd = Task { [weak self] in
@@ -64,7 +66,13 @@ final class GeminiVoicePreview {
             } catch {
                 guard let self, generation == id, !Task.isCancelled else { return }
                 stop()
-                message = "No voice sample could be played. Check your connection and Google AI Studio key, then try again."
+                if error is PlaybackFailure {
+                    message = "The sample arrived, but iOS could not play it. Check your audio output and media volume."
+                } else if error is GeminiLiveVoicePreview.Failure {
+                    message = "Gemini did not return a playable voice sample. Try again."
+                } else {
+                    message = "Mural couldn’t request a voice sample. Check your connection and Google AI Studio key, then try again."
+                }
             }
         }
     }
@@ -77,8 +85,36 @@ final class GeminiVoicePreview {
         playbackEnd = nil
         player?.stop()
         player = nil
+        restoreAudioSession()
         playing = false
         message = nil
+    }
+
+    private func startPlayback(_ wave: Data) throws -> AVAudioPlayer {
+        let audio = AVAudioSession.sharedInstance()
+        audioBeforeSample = (audio.category, audio.mode, audio.categoryOptions)
+        do {
+            // Match normal media playback: the Ring/Silent switch should not mute an explicit sample.
+            try audio.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            try audio.setActive(true)
+            let player = try AVAudioPlayer(data: wave)
+            guard player.prepareToPlay(), player.play() else { throw PlaybackFailure.unavailable }
+            return player
+        } catch {
+            restoreAudioSession()
+            throw PlaybackFailure.unavailable
+        }
+    }
+
+    private func restoreAudioSession() {
+        guard let (category, mode, options) = audioBeforeSample else { return }
+        audioBeforeSample = nil
+        let audio = AVAudioSession.sharedInstance()
+        // A newly starting call owns the session as soon as its category changes.
+        guard audio.category == .playback, audio.mode == .default,
+              audio.categoryOptions.contains(.mixWithOthers) else { return }
+        try? audio.setActive(false, options: [.notifyOthersOnDeactivation])
+        try? audio.setCategory(category, mode: mode, options: options)
     }
 
     private func finishDownload() {
