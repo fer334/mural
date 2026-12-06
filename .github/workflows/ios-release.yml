@@ -14,6 +14,7 @@ on:
       - mural-test/practice-merge-ios
       - mural-test/parakeet-refinement-ios
       - mural-test/parakeet-merge-ios
+      - mural-test/practice-discovery-ios
     paths:
       - .github/workflows/ios-release.yml
       - 'apps/ios/**'
