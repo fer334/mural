@@ -67,7 +67,7 @@ jobs:
           app="$RUNNER_TEMP/mural-ios/Build/Products/Release-iphoneos/Mural.app"
           test -f "$app/Info.plist"
           test -x "$app/Mural"
-          if [[ "$GITHUB_REF_NAME" == mural-test/parakeet-refinement-ios || "$GITHUB_REF_NAME" == mural-test/parakeet-merge-ios ]]; then
+          if [[ -f apps/ios/App/ParakeetLocalReview.swift ]]; then
             if find "$app" -type d -name '*.mlmodelc' | grep -q .; then
               echo "::error::Parakeet model weights must not ship in the IPA"; exit 1
             fi
